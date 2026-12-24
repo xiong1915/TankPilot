@@ -196,8 +196,15 @@ def _scene_hint(image) -> str:
     import cv2
     from tankpilot.vision.ocr_winrt import WinrtOcrEngine, compact_text
 
-    from tankpilot.vision.regular import regular_entry, regular_lobby
+    from tankpilot.vision.regular import match_phase, regular_entry, regular_lobby, settlement_return, solo_entry
 
+    phase = match_phase(image)
+    if phase == "MATCHMAKING":
+        return "匹配中 · 等待入场"
+    if phase == "IN_BATTLE":
+        return "战斗界面 · 请手动操作 WASD 移动、左键开火"
+    if settlement_return(image):
+        return "奖励结算 · 已定位右侧「返回」"
     if regular_entry(image):
         return "模式选择 · 已定位左侧常规模式「进入游戏」"
     h, w = image.shape[:2]
@@ -211,6 +218,8 @@ def _scene_hint(image) -> str:
     bar = read(0, .89, .43, .94, 3600)
     if sum(word in bar for word in ("研发", "仓库", "任务", "战备", "载具", "商店")) < 3:
         return "未识别场景"
+    if solo_entry(image):
+        return "组队方式 · 已定位右侧「单人模式」"
     if regular_lobby(image):
         return "大厅 · 右下角已确认常规战斗「进入」"
     return "大厅底栏已识别"

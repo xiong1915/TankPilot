@@ -98,6 +98,8 @@ class BaseTaskMode(ABC):
         self._last_action_scene: str | None = None
         self._last_action_time: float = 0.0
         self._mode_selected: bool = False
+        self._awaiting_solo = False
+        self._solo_selected = False
 
     def validate_config(self, safety_guard: SafetyGuard) -> None:
         """Validate mode-specific configuration before execution begins."""
@@ -140,20 +142,35 @@ class _BattleLoopModeBase(BaseTaskMode):
     def _handle_lobby(self, ctx: ModeContext) -> None:
         if not self._cooldown_ready("LOBBY"):
             return
+        if self.task_config.source_mode == "real":
+            from tankpilot.vision.regular import regular_lobby, solo_entry
+
+            if self._solo_selected:
+                return
+            if self._awaiting_solo:
+                roi = solo_entry(ctx.frame_bgr)
+                if roi is None:
+                    if time.monotonic() - self._last_action_time > 5:
+                        raise RuntimeError("未识别单人模式，已停止")
+                    return
+                ctx.click_roi(roi, target_name="lobby_solo_btn")
+                self._solo_selected = True
+                self._awaiting_solo = False
+                self._mark_action("LOBBY")
+                return
+            if not regular_lobby(ctx.frame_bgr):
+                raise RuntimeError("未确认大厅常规战斗，已停止")
+            ctx.click_roi((.94, .886, .965, .90), target_name="lobby_start_btn")
+            self._awaiting_solo = True
+            self._mark_action("LOBBY")
+            return
         if self.select_game_mode_first and not self._mode_selected:
             if ctx.get_click_roi("lobby_mode_btn") is not None:
                 ctx.click_target("lobby_mode_btn")
                 self._mark_action("LOBBY")
                 return
-            if self.task_config.source_mode == "real":
-                raise RuntimeError("缺少大厅模式入口，未确认常规模式，已停止")
             self._mode_selected = True
 
-        if self.task_config.source_mode == "real":
-            from tankpilot.vision.regular import regular_lobby
-
-            if not regular_lobby(ctx.frame_bgr):
-                raise RuntimeError("未确认大厅常规战斗，已停止")
         ctx.fsm.transition(EngineState.ENTERING_QUEUE, reason=f"{self.mode_name}:enter_queue")
         ctx.click_target("lobby_start_btn")
         self._mark_action("LOBBY")
@@ -169,7 +186,7 @@ class _BattleLoopModeBase(BaseTaskMode):
             roi = regular_entry(ctx.frame_bgr)
             if roi is None:
                 raise RuntimeError("未确认左侧常规模式入口，已停止")
-            ctx.click_roi(roi, target_name="mode_regular_entry")
+            logger.info("常规模式需消耗资源，请手动点击左侧进入游戏")
             self._mode_selected = True
             self._mark_action("MODE_SELECT")
             return
@@ -185,6 +202,17 @@ class _BattleLoopModeBase(BaseTaskMode):
     def _handle_settlement(self, ctx: ModeContext) -> None:
         if self.task_config.source_mode == "real":
             self._mode_selected = False
+            self._awaiting_solo = self._solo_selected = False
+            from tankpilot.vision.regular import settlement_return
+
+            if self._last_action_scene == "BATTLE_SETTLEMENT":
+                return
+            roi = settlement_return(ctx.frame_bgr)
+            if roi is None:
+                return
+            ctx.click_roi(roi, target_name="settlement_continue_btn")
+            self._mark_action("BATTLE_SETTLEMENT")
+            return
         if not self._cooldown_ready("BATTLE_SETTLEMENT"):
             return
         ctx.click_target("settlement_continue_btn")
