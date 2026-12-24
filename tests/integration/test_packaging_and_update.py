@@ -15,6 +15,7 @@ import time
 import zipfile
 from pathlib import Path
 
+import certifi
 import httpx
 import pytest
 
@@ -199,7 +200,12 @@ def test_release_directory_completeness_checksums_and_hygiene() -> None:
                 low = entry.lower()
                 assert ".dev_keys/" not in low and not low.endswith("dev_keys.json")
                 assert not low.endswith("/.env") and not low.endswith("/.dev.vars")
-                assert not low.endswith((".dev.vars", ".pem", ".key", ".pfx", ".p12"))
+                if low.endswith("/_internal/certifi/cacert.pem") and zip_name != SOURCE_ZIP_NAME:
+                    bundle = zf.read(entry)
+                    assert bundle == Path(certifi.where()).read_bytes()
+                    assert b"PRIVATE KEY" not in bundle
+                else:
+                    assert not low.endswith((".dev.vars", ".pem", ".key", ".pfx", ".p12"))
                 assert "/logs/" not in low and "/diagnostics/" not in low
                 assert "/node_modules/" not in low and "/.venv/" not in low
                 if zip_name != SOURCE_ZIP_NAME:

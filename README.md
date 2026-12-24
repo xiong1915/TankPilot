@@ -1,7 +1,7 @@
 # TankPilot 0.1.0-alpha.1 本地测试版
 
 ## 首次使用
-分别完整解压便携 ZIP，保留 _internal。先运行下方本地服务，再在同一个 PowerShell 会话设置 $env:TANKPILOT_ALLOW_LOCALHOST_HTTP="1" 并运行解压目录中的 .\TankPilot.exe。该开关只用于本机。每次冷启动阅读协议，自行决定是否接受。激活后选择 Mock，绑定 Mock 窗口，配置停止条件再运行。先验证紧急停止。真实游戏需先用 TankPilotCapture.exe 按 CAPTURE_CHECKLIST 采集和裁切，未配齐模板不要启动真实任务。
+分别完整解压便携 ZIP，保留 _internal。先运行下方本地服务，再在同一个 PowerShell 会话设置 $env:TANKPILOT_ALLOW_LOCALHOST_HTTP="1" 并运行解压目录中的 .\TankPilot.exe。该开关只用于本机。每次冷启动阅读协议，自行决定是否接受。激活后选择 Mock，在项目根目录另开终端执行 .\.venv\Scripts\tankpilot-mock.exe 并绑定 Mock 窗口，配置停止条件再运行。先验证紧急停止。真实游戏需先用 TankPilotCapture.exe 按 CAPTURE_CHECKLIST 采集和裁切，未配齐模板不要启动真实任务。
 
 ## 开发机联调
 本机 D:\TankPilot 已有隔离依赖和开发密钥，勿重新生成。源码归档刻意不带私钥。在全新副本中先创建 Python 3.12 虚拟环境，按 requirements.lock 安装依赖并以可编辑模式安装本项目，在 backend 和 admin-web 各执行 npm.cmd ci。新副本运行 .venv\Scripts\python.exe packaging/generate_dev_keys.py 后需用新公钥重建客户端。

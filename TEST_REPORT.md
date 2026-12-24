@@ -10,3 +10,6 @@
 - 真实环境测试通过。Get-Process dftk_game 定位巅峰坦克。临时非激活显示，使用 .venv\Scripts\python.exe 标准输入调用 enable_per_monitor_dpi_awareness()、inspect_window、CaptureManager(backend_mode="wgc",reject_pure_color=True).attach(hwnd) 与 capture_frame()，输出 2625×1470，DPI 168，wgc，(1470,2625,3)，标准差 50.93。恢复最小化状态 1。无图像留存，无游戏输入。仅证明单帧捕获。
 - 真实环境测试通过。新增最小化及助手窗口排除用例先失败后修复，.venv\Scripts\python.exe -m pytest tests/unit/test_capture_and_tool.py --tb=line → 10 passed in 1.90s。
 - 外部条件阻塞。./packaging/build_installer.ps1 → Inno Setup (ISCC.exe) 未安装。未安装、升级或卸载正式安装版。线上无部署授权，真实多场景素材未齐。
+- 真实环境测试通过。最终 ./packaging/build_portable.ps1 -Channel beta → Build completed in 98.4s，开发签名，30 项摘要。主客户端和采集器从 ZIP 解压并离屏启动，验证进程存活及升级健康标志、回滚和便携目录移除后数据保留，未人工操作正式安装版。
+- 测试失败。.venv\Scripts\python.exe -m pytest --tb=short → 1 failed, 111 passed in 58.99s。新增检查将 certifi/cacert.pem 公共 CA 证书误判为敏感文件。
+- 真实环境测试通过。改为仅允许随程序分发、与当前 certifi 根证书文件逐字节一致且不含 PRIVATE KEY 的对应证书。.venv\Scripts\python.exe -m pytest tests/integration/test_packaging_and_update.py -k hygiene --tb=short → 1 passed, 2 deselected in 0.29s。其余 111 项前次通过，未宣称同轮全绿。
