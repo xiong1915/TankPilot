@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#181C26"/>
+      <stop offset="100%" stop-color="#0D0F14"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5E6AD2"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded squircle container -->
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#bgGrad)" stroke="#2A3145" stroke-width="4"/>
+  <!-- Subtle crosshair ring -->
+  <circle cx="128" cy="128" r="76" fill="none" stroke="url(#accentGrad)" stroke-width="6" stroke-opacity="0.35"/>
+  <!-- Precision reticle ticks -->
+  <line x1="128" y1="38" x2="128" y2="58" stroke="#38BDF8" stroke-width="6" stroke-linecap="round"/>
+  <line x1="128" y1="198" x2="128" y2="218" stroke="#5E6AD2" stroke-width="6" stroke-linecap="round"/>
+  <line x1="38" y1="128" x2="58" y2="128" stroke="#5E6AD2" stroke-width="6" stroke-linecap="round"/>
+  <line x1="198" y1="128" x2="218" y2="128" stroke="#38BDF8" stroke-width="6" stroke-linecap="round"/>
+  <!-- Stylized tank silhouette / turret emblem -->
+  <path d="M74 148 L90 120 L166 120 L182 148 C186 155 181 164 172 164 L84 164 C75 164 70 155 74 148 Z" fill="url(#accentGrad)"/>
+  <rect x="102" y="96" width="52" height="26" rx="8" fill="#E2E8F0"/>
+  <rect x="148" y="103" width="54" height="10" rx="5" fill="#38BDF8"/>
+  <!-- Track rollers -->
+  <circle cx="94" cy="150" r="6" fill="#0D0F14"/>
+  <circle cx="128" cy="150" r="6" fill="#0D0F14"/>
+  <circle cx="162" cy="150" r="6" fill="#0D0F14"/>
+</svg>

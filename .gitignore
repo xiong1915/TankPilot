@@ -1,0 +1,56 @@
+# Python & Virtual Environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local databases & runtime data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.dpapi
+*.log
+logs/
+diagnostics/
+
+# Secrets & local keys (NEVER commit real or dev private keys)
+.env
+.env.*
+!.env.example
+.dev_keys/
+.dev.vars
+*.pem
+*.key
+
+# Build & Packaging outputs
+dist/
+build/
+*.spec.bak
+release/*.zip
+release/*.exe
+release/*.msi
+
+# Node / Cloudflare / Vue Admin
+node_modules/
+.wrangler/
+admin-web/dist/
+backend/.wrangler/
+backend/dist/
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+release/
+*.dev.vars
+*.pfx
+*.p12
+*.egg-info/

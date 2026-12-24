@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tankpilot"
+version = "0.1.0a1"
+description = "TankPilot Windows 11 x64 desktop assistant, capture tool, and licensing client"
+readme = "ARCHITECTURE.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "PySide6>=6.8",
+    "opencv-python>=4.10",
+    "numpy>=2.0",
+    "cryptography>=44.0",
+    "psutil>=6.0",
+    "httpx>=0.28",
+    "winrt-runtime>=4.0",
+    "winrt-Windows.Foundation>=4.0",
+    "winrt-Windows.Foundation.Collections>=4.0",
+    "winrt-Windows.Globalization>=4.0",
+    "winrt-Windows.Graphics>=4.0",
+    "winrt-Windows.Graphics.Capture>=4.0",
+    "winrt-Windows.Graphics.DirectX>=4.0",
+    "winrt-Windows.Graphics.DirectX.Direct3D11>=4.0",
+    "winrt-Windows.Graphics.Imaging>=4.0",
+    "winrt-Windows.Media.Ocr>=4.0",
+    "winrt-Windows.Storage.Streams>=4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-timeout>=2.3",
+    "pyinstaller>=6.0",
+]
+
+[project.gui-scripts]
+tankpilot = "tankpilot.ui.app:main"
+tankpilot-capture = "tankpilot.capture_tool.main:main"
+tankpilot-mock = "tankpilot.mock_game.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tankpilot*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 30
+addopts = "-q"

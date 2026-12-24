@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "source_mode": "real",
+  "status": "placeholder_needs_real_captures",
+  "notes": "请先采集真实游戏 1920x1080 无损截图并裁切模板后，将本文件复制为 manifest.json 并把 status 改为 ready",
+  "reference_size": [
+    1920,
+    1080
+  ],
+  "scenes": {
+    "POPUP_UNKNOWN": {
+      "required_templates": ["popup_unknown_close"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 100
+    },
+    "POPUP_NETWORK_ERROR": {
+      "required_templates": ["popup_network_retry"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 100
+    },
+    "POPUP_SHOP_GUARD": {
+      "required_templates": ["popup_shop_cancel"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 100
+    },
+    "LOBBY": {
+      "required_templates": ["lobby_start_btn"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 50
+    },
+    "MODE_SELECT": {
+      "required_templates": ["mode_select_anchor"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 50
+    },
+    "MATCHMAKING": {
+      "required_templates": ["matchmaking_anchor"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 50
+    },
+    "IN_BATTLE": {
+      "required_templates": ["battle_hud_hp"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.82,
+      "priority": 50
+    },
+    "BATTLE_SETTLEMENT": {
+      "required_templates": ["settlement_continue_btn"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 50
+    },
+    "DAILY_TASKS": {
+      "required_templates": ["daily_tasks_anchor"],
+      "roi": [0.0, 0.0, 1.0, 1.0],
+      "threshold": 0.85,
+      "priority": 50
+    }
+  },
+  "templates": {
+    "lobby_start_btn": {
+      "path": "lobby_start_btn.png",
+      "roi": [0.35, 0.78, 0.65, 0.92],
+      "click_roi": [0.35, 0.78, 0.65, 0.92],
+      "scene": "LOBBY"
+    },
+    "mode_select_anchor": {
+      "path": "mode_select_anchor.png",
+      "roi": [0.25, 0.10, 0.75, 0.25],
+      "click_roi": [0.25, 0.10, 0.75, 0.25],
+      "scene": "MODE_SELECT"
+    },
+    "matchmaking_anchor": {
+      "path": "matchmaking_anchor.png",
+      "roi": [0.30, 0.20, 0.70, 0.40],
+      "click_roi": [0.30, 0.20, 0.70, 0.40],
+      "scene": "MATCHMAKING"
+    },
+    "battle_hud_hp": {
+      "path": "battle_hud_hp.png",
+      "roi": [0.02, 0.08, 0.25, 0.22],
+      "click_roi": [0.02, 0.08, 0.25, 0.22],
+      "scene": "IN_BATTLE"
+    },
+    "settlement_continue_btn": {
+      "path": "settlement_continue_btn.png",
+      "roi": [0.35, 0.75, 0.65, 0.90],
+      "click_roi": [0.35, 0.75, 0.65, 0.90],
+      "scene": "BATTLE_SETTLEMENT"
+    },
+    "daily_tasks_anchor": {
+      "path": "daily_tasks_anchor.png",
+      "roi": [0.25, 0.10, 0.75, 0.25],
+      "click_roi": [0.25, 0.10, 0.75, 0.25],
+      "scene": "DAILY_TASKS"
+    },
+    "popup_unknown_close": {
+      "path": "popup_unknown_close.png",
+      "roi": [0.35, 0.55, 0.65, 0.75],
+      "click_roi": [0.35, 0.55, 0.65, 0.75],
+      "scene": "POPUP_UNKNOWN"
+    },
+    "popup_network_retry": {
+      "path": "popup_network_retry.png",
+      "roi": [0.35, 0.55, 0.65, 0.75],
+      "click_roi": [0.35, 0.55, 0.65, 0.75],
+      "scene": "POPUP_NETWORK_ERROR"
+    },
+    "popup_shop_cancel": {
+      "path": "popup_shop_cancel.png",
+      "roi": [0.50, 0.55, 0.75, 0.75],
+      "click_roi": [0.50, 0.55, 0.75, 0.75],
+      "scene": "POPUP_SHOP_GUARD"
+    }
+  },
+  "click_targets": {
+    "lobby_start_btn": [0.35, 0.78, 0.65, 0.92],
+    "settlement_continue_btn": [0.35, 0.75, 0.65, 0.90],
+    "popup_unknown_close": [0.35, 0.55, 0.65, 0.75],
+    "popup_network_retry": [0.35, 0.55, 0.65, 0.75],
+    "popup_shop_cancel": [0.50, 0.55, 0.75, 0.75]
+  },
+  "ocr_regions": {
+    "gold_counter": [0.68, 0.02, 0.82, 0.08],
+    "exp_counter": [0.83, 0.02, 0.96, 0.08],
+    "daily_counter": [0.50, 0.02, 0.66, 0.08],
+    "hp_counter": [0.02, 0.18, 0.26, 0.26],
+    "battle_timer": [0.38, 0.04, 0.62, 0.12],
+    "settlement_result": [0.30, 0.14, 0.70, 0.28],
+    "settlement_gold_delta": [0.22, 0.40, 0.48, 0.52],
+    "settlement_exp_delta": [0.52, 0.40, 0.78, 0.52]
+  },
+  "digit_templates": {
+    "0": "digits/0.png",
+    "1": "digits/1.png",
+    "2": "digits/2.png",
+    "3": "digits/3.png",
+    "4": "digits/4.png",
+    "5": "digits/5.png",
+    "6": "digits/6.png",
+    "7": "digits/7.png",
+    "8": "digits/8.png",
+    "9": "digits/9.png",
+    "+": "digits/plus.png",
+    "/": "digits/slash.png"
+  },
+  "forbidden_keywords": [
+    "购买",
+    "充值",
+    "消费",
+    "钻石兑换",
+    "Confirm Purchase",
+    "Pay",
+    "Buy",
+    "账号",
+    "密码"
+  ]
+}
