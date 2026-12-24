@@ -103,3 +103,5 @@
 
 ## 构建与交接边界
 源码和测试由 Git 管理。dist 是 PyInstaller 工作输出，release 是独立快照。只有从 ZIP 解压后验证主程序、采集器、更新助手与三套公钥，才能认定便携交付通过。开发私钥留在 .dev_keys，客户端只分发公钥。交接锁仅存在于本地 .git，协议见 AGENTS 第 5 节。
+
+素材采集由 MainWindow 按需创建同进程子窗口，复用独立采集器。预览线程每两秒尝试本机 OCR。真实战斗循环只在 MODE_SELECT 识别后由 vision/regular.py 复核左卡、相邻天梯标题与左侧按钮，再经 InputController 安全检查。预览提示不驱动输入，缺失真实模板时保留启动保护。

@@ -13,3 +13,6 @@
 - 真实环境测试通过。最终 ./packaging/build_portable.ps1 -Channel beta → Build completed in 98.4s，开发签名，30 项摘要。主客户端和采集器从 ZIP 解压并离屏启动，验证进程存活及升级健康标志、回滚和便携目录移除后数据保留，未人工操作正式安装版。
 - 测试失败。.venv\Scripts\python.exe -m pytest --tb=short → 1 failed, 111 passed in 58.99s。新增检查将 certifi/cacert.pem 公共 CA 证书误判为敏感文件。
 - 真实环境测试通过。改为仅允许随程序分发、与当前 certifi 根证书文件逐字节一致且不含 PRIVATE KEY 的对应证书。.venv\Scripts\python.exe -m pytest tests/integration/test_packaging_and_update.py -k hygiene --tb=short → 1 passed, 2 deselected in 0.29s。其余 111 项前次通过，未宣称同轮全绿。
+
+2026-12-24 实机 WGC 2625×1470。主窗口离屏点击素材采集，定位巅峰坦克，预览识别左卡，PNG 回读尺寸正确，关闭主窗口后预览停止。第一次元数据误标 mock，修复后复测 real / MODE_SELECT。原帧及其 1920×1075 缩放各通过定位、替换为天梯或训练、遮挡左卡或按钮的四项拒识。未验证第二台设备，未发送游戏输入。
+大厅实测纠正聊天区域误判，右下角常规战斗和进入同时出现才确认。两张本机 PNG 与各自 1920 宽缩放回放互斥识别通过。模板裁片在本机 captures/anchors_2625x1470，未启用。打包测试以外 113 项通过，补充大厅判定后定向 10 项通过。

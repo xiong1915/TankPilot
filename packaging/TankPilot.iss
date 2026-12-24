@@ -41,7 +41,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建 TankPilot 桌面快捷方式 (Create Desktop Shortcut)"; GroupDescription: "附加任务 (Additional tasks):"; Flags: unchecked
-Name: "captureicon"; Description: "创建 TankPilot Capture 独立采集工具桌面快捷方式"; GroupDescription: "附加任务 (Additional tasks):"; Flags: unchecked
 
 [Files]
 ; PyInstaller --onedir main application (includes TankPilotUpdateHelper.exe & assets)
@@ -54,7 +53,6 @@ Name: "{group}\TankPilot"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{ap
 Name: "{group}\TankPilot Capture"; Filename: "{app}\TankPilotCapture\{#MyCaptureExeName}"; IconFilename: "{app}\TankPilotCapture\{#MyCaptureExeName}"
 Name: "{group}\卸载 TankPilot"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\TankPilot"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{autodesktop}\TankPilot Capture"; Filename: "{app}\TankPilotCapture\{#MyCaptureExeName}"; Tasks: captureicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName} (冷启动将强制展示用户协议)"; Flags: nowait postinstall skipifsilent

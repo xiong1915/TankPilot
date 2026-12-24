@@ -145,14 +145,33 @@ class _BattleLoopModeBase(BaseTaskMode):
                 ctx.click_target("lobby_mode_btn")
                 self._mark_action("LOBBY")
                 return
+            if self.task_config.source_mode == "real":
+                raise RuntimeError("缺少大厅模式入口，未确认常规模式，已停止")
             self._mode_selected = True
 
+        if self.task_config.source_mode == "real":
+            from tankpilot.vision.regular import regular_lobby
+
+            if not regular_lobby(ctx.frame_bgr):
+                raise RuntimeError("未确认大厅常规战斗，已停止")
         ctx.fsm.transition(EngineState.ENTERING_QUEUE, reason=f"{self.mode_name}:enter_queue")
         ctx.click_target("lobby_start_btn")
         self._mark_action("LOBBY")
 
     def _handle_mode_select(self, ctx: ModeContext) -> None:
         if not self._cooldown_ready("MODE_SELECT"):
+            return
+        if self.task_config.source_mode == "real":
+            from tankpilot.vision.regular import regular_entry
+
+            if self._mode_selected:
+                return
+            roi = regular_entry(ctx.frame_bgr)
+            if roi is None:
+                raise RuntimeError("未确认左侧常规模式入口，已停止")
+            ctx.click_roi(roi, target_name="mode_regular_entry")
+            self._mode_selected = True
+            self._mark_action("MODE_SELECT")
             return
         if not self._mode_selected:
             ctx.click_target(self.target_mode_button)
@@ -164,6 +183,8 @@ class _BattleLoopModeBase(BaseTaskMode):
         self._mark_action("MODE_SELECT")
 
     def _handle_settlement(self, ctx: ModeContext) -> None:
+        if self.task_config.source_mode == "real":
+            self._mode_selected = False
         if not self._cooldown_ready("BATTLE_SETTLEMENT"):
             return
         ctx.click_target("settlement_continue_btn")

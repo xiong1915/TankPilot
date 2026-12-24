@@ -94,6 +94,16 @@ def test_mainwindow_mounts_all_8_real_pages_zero_placeholders(qapp: QApplication
         win.show()
         _pump(qapp)
 
+        win.capture_btn.click()
+        tool = win.capture_window
+        assert tool.isVisible() and tool.parent() is win
+        win.capture_btn.click()
+        assert win.capture_window is tool
+        tool.close()
+        win.capture_btn.click()
+        assert win.capture_window.isVisible() and win.capture_window is not tool
+        win.capture_window.close()
+
         expected_classes = {
             "dashboard": DashboardPage,
             "tasks_config": TasksConfigPage,

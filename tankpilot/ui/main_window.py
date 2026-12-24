@@ -169,6 +169,10 @@ class MainWindow(QMainWindow):
             side_layout.addWidget(btn)
             self._nav_buttons.append(btn)
 
+        self.capture_window = None
+        self.capture_btn = QPushButton("素材采集")
+        self.capture_btn.clicked.connect(self.open_capture)
+        side_layout.addWidget(self.capture_btn)
         side_layout.addStretch(1)
 
         # Sidebar footer shortcut hint
@@ -402,7 +406,25 @@ class MainWindow(QMainWindow):
     def _on_emergency_stop_clicked(self) -> None:
         self.controller.emergency_stop("ui_emergency_stop")
 
+    def open_capture(self) -> None:
+        from tankpilot.capture_tool.window import CaptureWindow
+
+        window = self.capture_window
+        if window is None or not window.isVisible():
+            if window is not None:
+                window.deleteLater()
+            window = CaptureWindow(theme=self.controller.app_config.theme, auto_refresh_windows=False)
+            window.setParent(self, Qt.WindowType.Window)
+            self.capture_window = window
+            window.auto_discover_window()
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+
     def _on_quit_requested(self) -> None:
+        if self.capture_window is not None:
+            self.capture_window.close()
+            self.capture_window = None
         self.controller.shutdown()
         if self._tray_icon is not None:
             try:
@@ -428,6 +450,9 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
 
+        if self.capture_window is not None:
+            self.capture_window.close()
+            self.capture_window = None
         self.controller.shutdown()
         if self._tray_icon is not None:
             try:

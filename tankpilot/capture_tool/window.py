@@ -191,7 +191,33 @@ QCheckBox {
 """
 
 
+def _scene_hint(image) -> str:
+    """Only a preview hint. Never supplies coordinates or decisions to the controller."""
+    import cv2
+    from tankpilot.vision.ocr_winrt import WinrtOcrEngine, compact_text
+
+    from tankpilot.vision.regular import regular_entry, regular_lobby
+
+    if regular_entry(image):
+        return "模式选择 · 已定位左侧常规模式「进入游戏」"
+    h, w = image.shape[:2]
+    engine = WinrtOcrEngine()
+
+    def read(x, y, right, bottom, width):
+        crop = image[int(h*y):int(h*bottom), int(w*x):int(w*right)]
+        scaled = cv2.resize(crop, None, fx=width/w, fy=width/w)
+        return compact_text(engine.recognize(scaled).text)
+
+    bar = read(0, .89, .43, .94, 3600)
+    if sum(word in bar for word in ("研发", "仓库", "任务", "战备", "载具", "商店")) < 3:
+        return "未识别场景"
+    if regular_lobby(image):
+        return "大厅 · 右下角已确认常规战斗「进入」"
+    return "大厅底栏已识别"
+
+
 class _PreviewBridge(QObject):
+    hint_ready = Signal(str)
     frame_ready = Signal(object, object)  # FramePacket, CaptureStats
     error_occurred = Signal(str)
 
@@ -232,6 +258,7 @@ class CaptureWindow(QMainWindow):
         self._timed_capture_timer.timeout.connect(self._on_timed_capture_tick)
 
         self._build_ui()
+        self._bridge.hint_ready.connect(self.scene_label.setText)
         self.apply_theme(self._theme)
 
         if auto_refresh_windows:
@@ -303,6 +330,8 @@ class CaptureWindow(QMainWindow):
         self.status_label = QLabel("状态：请选择目标游戏窗口")
         self.status_label.setObjectName("MutedLabel")
         left_layout.addWidget(self.status_label)
+        self.scene_label = QLabel("开始预览后自动识别游戏场景")
+        left_layout.addWidget(self.scene_label)
 
         self.preview_label = QLabel("暂无画面预览\n请选择窗口后点击“开始预览”或“立即截图”")
         self.preview_label.setObjectName("PreviewLabel")
@@ -450,15 +479,15 @@ class CaptureWindow(QMainWindow):
                 selected_idx = idx
         if selected_idx >= 0:
             self.window_combo.setCurrentIndex(selected_idx)
-        elif self._windows:
-            self.window_combo.setCurrentIndex(0)
+        else:
+            self.window_combo.setCurrentIndex(-1)
         self.window_combo.blockSignals(False)
         self._on_window_selected(self.window_combo.currentIndex())
         return self._windows
 
     def auto_discover_window(self) -> WindowInfo | None:
         self.refresh_windows()
-        match = find_game_window()
+        match = next((w for w in self._windows if w.title == "巅峰坦克" and not w.minimized), None) or find_game_window()
         if match is None:
             self.status_label.setText("状态：未自动发现匹配的游戏窗口，请手动选择或启动 Mock 游戏")
             return None
@@ -475,13 +504,18 @@ class CaptureWindow(QMainWindow):
             self.stat_res_val.setText("-")
             return
         win = self._windows[index]
-        self._selected_window = win
+        self._selected_window = None
+        if win.title == "巅峰坦克" or win.process_name.lower() in ("dftk_game", "dftk_game.exe"):
+            self.source_mode_combo.setCurrentText("real")
+        elif win.title.startswith("TankPilot Mock Game"):
+            self.source_mode_combo.setCurrentText("mock")
         self.stat_res_val.setText(f"{win.client_width}x{win.client_height} / {win.dpi}dpi ({win.scaling:.2f}x)")
         if not win.uipi_accessible:
             self.status_label.setText(f"警告：{UIPI_ELEVATION_MESSAGE}")
             return
         try:
             backend = self._manager.attach(win.hwnd)
+            self._selected_window = win
             self.stat_backend_val.setText(backend)
             self.status_label.setText(f"状态：已连接「{win.title}」(后端: {backend})")
         except CaptureAccessDeniedError as exc:
@@ -533,11 +567,19 @@ class CaptureWindow(QMainWindow):
         self.preview_btn.setText("开始预览")
 
     def _preview_loop(self) -> None:
+        next_hint = 0.0
         while not self._worker_stop.is_set():
             try:
                 packet = self._manager.capture_frame(respect_fps=False)
                 if packet is not None:
                     self._bridge.frame_ready.emit(packet, self._manager.stats)
+                    if time.monotonic() >= next_hint:
+                        try:
+                            hint = _scene_hint(packet.image)
+                        except Exception:
+                            hint = "场景识别不可用，仍可手动采集"
+                        self._bridge.hint_ready.emit(hint)
+                        next_hint = time.monotonic() + 2
             except CaptureAccessDeniedError as exc:
                 self._bridge.error_occurred.emit(str(exc))
                 break

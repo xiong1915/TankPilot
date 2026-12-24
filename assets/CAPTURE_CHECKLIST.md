@@ -1,7 +1,7 @@
 # TankPilot 真实游戏素材采集清单 (`CAPTURE_CHECKLIST.md`)
 
 > **说明**：当前仓库未附带真实《巅峰坦克》游戏客户端截图，开发、识别与状态机联调基于独立 Mock 游戏窗口（`assets/templates/mock/`，`source_mode = "mock"`）。  
-> 待接入真实游戏客户端时，请使用独立采集工具 **`TankPilot Capture`** 采集原始分辨率 PNG 截图，裁切模板后放入 **`assets/templates/real/`**（`source_mode = "real"`），并按 `assets/templates/real/manifest.example.json` 配置模板路径、ROI 与阈值。
+> 待接入真实游戏客户端时，请使用主程序的 **素材采集**（也支持独立 `TankPilot Capture`） 采集原始分辨率 PNG 截图，裁切模板后放入 **`assets/templates/real/`**（`source_mode = "real"`），并按 `assets/templates/real/manifest.example.json` 配置模板路径、ROI 与阈值。
 
 ---
 
