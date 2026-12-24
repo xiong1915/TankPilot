@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Standalone 30-minute TankPilot stress test outputting CSV time-series:
-    timestamp,cpu_pct,rss_mb,handles,fps,ocr_ms,battles,errors
+    timestamp,cpu_pct,rss_mb,handles,fps,ocr_ms,battles,errors,gpu_pct,gpu_status
 #>
 [CmdletBinding()]
 param(
@@ -81,7 +81,7 @@ try:
     win.show()
 
     recognizer = SceneRecognizer(source_mode="mock")
-    metrics = ResourceMetricsCollector(enable_gpu_probe=False)
+    metrics = ResourceMetricsCollector(enable_gpu_probe=True)
     input_ctrl = InputController(
         hwnd=1,
         safety_guard=recognizer.safety_guard,
@@ -134,15 +134,21 @@ try:
 
     with output_csv.open("w", newline="", encoding="utf-8") as csv_fh:
         writer = csv.writer(csv_fh)
-        writer.writerow(["timestamp", "cpu_pct", "rss_mb", "handles", "fps", "ocr_ms", "battles", "errors"])
+        writer.writerow(["timestamp", "cpu_pct", "rss_mb", "handles", "fps", "ocr_ms", "battles", "errors", "gpu_pct", "gpu_status"])
         csv_fh.flush()
 
+        import msvcrt
+        print("Press Esc for emergency stop", flush=True)
         runner.start()
         t0 = time.monotonic()
         next_sample = t0
         last_ocr = t0
 
         while (time.monotonic() - t0) < duration_s:
+            if msvcrt.kbhit() and msvcrt.getwch() == "\x1b":
+                runner.emergency_stop("stress_escape")
+                errors += 1
+                break
             app.processEvents()
             refresh_frame()
             now = time.monotonic()
@@ -163,6 +169,7 @@ try:
                 fps = 0.0
                 if len(frame_times) >= 2 and (frame_times[-1] - frame_times[0]) > 0:
                     fps = (len(frame_times) - 1) / (frame_times[-1] - frame_times[0])
+                sample = metrics.latest
                 row = [
                     datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     f"{proc.cpu_percent(interval=None):.1f}",
@@ -172,6 +179,8 @@ try:
                     f"{(statistics.mean(ocr_samples_ms[-5:]) if ocr_samples_ms else 0.0):.2f}",
                     str(snap.battles_total),
                     str(errors),
+                    f"{sample.gpu_usage_percent:.1f}" if sample and sample.gpu_usage_percent is not None else "",
+                    sample.gpu_status if sample else "pending",
                 ]
                 writer.writerow(row)
                 csv_fh.flush()
@@ -180,10 +189,13 @@ try:
             time.sleep(0.025)
 
     runner.stop("stress_30m_done")
-    runner.wait(timeout=3.0)
+    stopped = runner.wait(timeout=3.0)
+    metrics.close()
     win.close()
     db.close()
     reset_license_gate()
+    if errors or not stopped:
+        raise SystemExit("Stress interrupted or failed")
     print(f"Stress 30m CSV saved to: {output_csv}")
 finally:
     shutil.rmtree(temp_root, ignore_errors=True)

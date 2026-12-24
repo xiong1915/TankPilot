@@ -633,3 +633,17 @@ def test_capture_window_controls_and_save(qapp: object, tmp_path: Path) -> None:
             assert bundle is not None and bundle.exists()
     finally:
         win.close()
+
+
+def test_auto_discovery_rejects_assistant_and_minimized_game(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    with _NativeWin32Window(title="巅峰坦克", width=320, height=180) as wnd:
+        game = inspect_window(wnd.hwnd)
+        assert game is not None
+        assistant = replace(game, title="TankPilot 巅峰坦克助手 v0.1.0")
+        candidates = [assistant, replace(game, minimized=True)]
+        monkeypatch.setattr("tankpilot.capture.window_finder.list_windows", lambda **kw: candidates)
+        assert find_game_window() is None
+        candidates.append(game)
+        assert find_game_window() == game

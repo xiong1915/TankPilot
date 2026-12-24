@@ -100,3 +100,6 @@
 1. **冷启动强制协议流**: `ui/app.py` -> 拉取远程签名条款（失败回退至本地已验签 `terms_cache` -> 再回退至内置 `assets/TERMS_DEFAULT.md`）-> `EulaDialog`（滚动到底部 + 勾选确认 -> 写入本地 SQLite `consent_records`；拒绝/关闭则立即 `sys.exit(0)`，不启动任何捕获或后台线程）。
 2. **授权 Fail-Closed 流**: 设备本地生成 DPAPI 保护的 Ed25519 设备密钥 -> 带 PoP 头（`X-Device-Id`, `X-Device-Public-Key`, `X-Device-Timestamp`, `X-Device-Nonce`, `X-Device-Signature`）调用 `/api/v1/client/activate` 或 `/heartbeat` -> 服务端 D1 原子校验并签发 Ed25519 凭证 -> 客户端校验签名、`clock_state.dpapi` 时钟防回拨与 24h 离线宽限 -> `SignedLicenseGate.require_valid()` 放行 `TaskRunner`、`FSM` 与 `InputController`。
 3. **任务与统计流**: `CaptureManager` -> `VisionRecognizer`（场景 + OCR + `safety_guard`）-> `FSM` 驱动 5 种模式 -> 结束/异常时事务写入 SQLite `run_sessions` / `battle_records` / `daily_mode_stats` / `diagnostic_records`。
+
+## 构建与交接边界
+源码和测试由 Git 管理。dist 是 PyInstaller 工作输出，release 是独立快照。只有从 ZIP 解压后验证主程序、采集器、更新助手与三套公钥，才能认定便携交付通过。开发私钥留在 .dev_keys，客户端只分发公钥。交接锁仅存在于本地 .git，协议见 AGENTS 第 5 节。

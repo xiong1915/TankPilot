@@ -143,7 +143,7 @@ def main() -> int:
             ],
             cwd=str(BACKEND_DIR),
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             creationflags=creationflags,
             timeout=20,
         )
@@ -169,7 +169,7 @@ def main() -> int:
             cwd=str(BACKEND_DIR),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             creationflags=creationflags,
         )
 

@@ -59,3 +59,8 @@
 - **核心开发、联调、UI/UX 设计、测试及代码审查**：统一显式指定 `Model="Gemini Neon (High)"`。
 - **常规构建、打包及脚本整理等低难度任务**：可使用 `Model="Gemini Helium (Medium)"`（若运行时不可用则回退至 `"Gemini Neon (High)"`）。
 - **高难度专项攻坚**：当遇到 Neon 无法解决的复杂问题时，升级调用 `Model="Gemini Carbon (High)"`。
+
+## 5. Codex ↔ Antigravity 单写者协议
+适用于双方和全部子代理。第 4 节仅适用于 Antigravity。先读 HANDOFF、TASKS、TEST_REPORT 最近条目，执行 git status -sb、git log -1，再按任务读取 SPEC 和源码。禁止自动重启旧任务。
+交出方停止派发并收齐子任务，停止写入和构建，记录未提交文件、测试、阻塞和下一步。按授权逐项暂存，检查 git diff --cached 和敏感文件，建本地检查点，HANDOFF 写 RELEASED 后释放 .git/tankpilot.writer。未经授权不推送、不部署。
+接入方核对状态及活动进程，确认前任已停写，在根目录用 New-Item .git/tankpilot.writer -ItemType File -Value '工具名/会话' 独占创建，不用 -Force。文件已存在则只读，先查明持有者。异常退出必须核实旧进程、任务和文件变化，保留未提交成果后才可清理失效锁。锁是协作约定，不能阻止其他编辑器。持锁后更新 HANDOFF。每个模块实测并同步进度、任务和报告，检查点以 git log 为准。

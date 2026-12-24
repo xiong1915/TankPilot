@@ -434,6 +434,8 @@ def find_game_window(
     scored: list[tuple[int, WindowInfo]] = []
     for win in candidates:
         title_l = win.title.lower()
+        if win.minimized or title_l.startswith(("tankpilot 巅峰坦克助手", "tankpilot capture")):
+            continue
         proc_l = win.process_name.lower()
         score = 0
         for idx, pat in enumerate(t_patterns):
@@ -448,8 +450,6 @@ def find_game_window(
                 score = max(score, 50 - idx)
         if score > 0:
             if win.is_foreground:
-                score += 5
-            if not win.minimized:
                 score += 5
             scored.append((score, win))
 

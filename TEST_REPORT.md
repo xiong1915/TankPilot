@@ -1,0 +1,12 @@
+# 2026-12-24 独立复核
+- 真实环境测试通过。D:\Apps\uv\uv.exe pip check --python .venv\Scripts\python.exe → All installed packages are compatible，44 packages。
+- 测试失败。旧包 .venv\Scripts\python.exe -m pytest -q --tb=short → Missing bundled assets/public_keys_dev.json。旧 SHA 校验一致，归档早于 dist 重建。
+- 模拟环境测试通过。backend 下 npm.cmd run typecheck、npm.cmd test → 12 passed。admin-web 下 npm.cmd test → 12 passed。
+- 模拟环境测试通过。./scripts/run_short_stress.ps1 -DurationSeconds 60 → Battles 69，Errors 0，RSS 增加 26.32 MB，句柄增加 43。不能据此排除长期泄漏。
+- 未执行测试。完整长压按 V3.1 第 10 节由用户运行。真机、线上和安装验收见 TASKS。
+- 真实环境测试通过。./packaging/build_portable.ps1 -Channel beta 首轮 106.8s，开发签名。重新执行 .venv\Scripts\python.exe -m pytest --tb=short → 111 passed in 59.53s。含模拟场景与真实进程，不能推断全链路真机通过。
+- 模拟环境测试通过。./scripts/run_smoke.ps1 → 6.96s，协议拒绝/接受、本地 D1、1 局、SQLite。backend 下 npm.cmd run seed:admin 无密码返回 Missing SEED_ADMIN_PASSWORD，npm.cmd test → 12 passed。
+- 模拟环境测试通过。./scripts/stress_30m.ps1 和 ./scripts/stress_8h.ps1 分别带 -DurationSeconds 6 -SampleIntervalSeconds 2，末行均为 4 局 0 错，GPU 不可用。未测人工按 Esc。
+- 真实环境测试通过。Get-Process dftk_game 定位巅峰坦克。临时非激活显示，使用 .venv\Scripts\python.exe 标准输入调用 enable_per_monitor_dpi_awareness()、inspect_window、CaptureManager(backend_mode="wgc",reject_pure_color=True).attach(hwnd) 与 capture_frame()，输出 2625×1470，DPI 168，wgc，(1470,2625,3)，标准差 50.93。恢复最小化状态 1。无图像留存，无游戏输入。仅证明单帧捕获。
+- 真实环境测试通过。新增最小化及助手窗口排除用例先失败后修复，.venv\Scripts\python.exe -m pytest tests/unit/test_capture_and_tool.py --tb=line → 10 passed in 1.90s。
+- 外部条件阻塞。./packaging/build_installer.ps1 → Inno Setup (ISCC.exe) 未安装。未安装、升级或卸载正式安装版。线上无部署授权，真实多场景素材未齐。

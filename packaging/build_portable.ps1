@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Builds TankPilot PyInstaller --onedir packages, portable ZIPs, admin-web dist,
     update_manifest.json, SHA256SUMS.txt, and assembles D:\TankPilot\release.
@@ -110,6 +110,8 @@ for dist_root in [Path(p) for p in sys.argv[1:]]:
             raise SystemExit(f"PROHIBITED_SECRET_FOUND: {item}")
 
     pub_dev = dist_root / "_internal" / "assets" / "public_keys_dev.json"
+    if dist_root.name == "TankPilot" and not pub_dev.is_file():
+        raise SystemExit(f"MISSING_PUBLIC_KEYS: {pub_dev}")
     if pub_dev.is_file():
         data = json.loads(pub_dev.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
@@ -197,6 +199,11 @@ New-Item -ItemType Directory -Path $ReleaseDocs -Force | Out-Null
 foreach ($docPair in @(
     @("ARCHITECTURE.md", "ARCHITECTURE.md"),
     @("AGENTS.md", "AGENTS.md"),
+    @("SPEC.md", "SPEC.md"),
+    @("README.md", "README.md"),
+    @("HANDOFF.md", "HANDOFF.md"),
+    @("TEST_REPORT.md", "TEST_REPORT.md"),
+    @("TASKS.md", "TASKS.md"),
     @("PROGRESS.md", "PROGRESS.md"),
     @("assets\CAPTURE_CHECKLIST.md", "CAPTURE_CHECKLIST.md"),
     @("assets\TERMS_DEFAULT.md", "TERMS_DEFAULT.md")
@@ -217,7 +224,7 @@ out_zip = Path(sys.argv[2]).resolve()
 
 exclude_dirs = {
     ".venv", "node_modules", ".dev_keys", "dist", "build", "release",
-    ".wrangler", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".git"
+    "logs", "diagnostics", ".wrangler", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".git"
 }
 exclude_files = {".env", ".dev.vars"}
 exclude_suffixes = {".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".dpapi", ".log", ".pyc", ".pyo"}
@@ -225,11 +232,11 @@ exclude_suffixes = {".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".dpapi"
 with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
     for item in sorted(repo.rglob("*")):
         rel = item.relative_to(repo)
-        if any(part in exclude_dirs for part in rel.parts):
+        if any(part in exclude_dirs or part.endswith(".egg-info") for part in rel.parts):
             continue
         if item.is_dir():
             continue
-        if item.name in exclude_files or item.name.startswith(".env.") and item.name != ".env.example":
+        if item.name.endswith(".dev.vars") or item.suffix.lower() in {".pem", ".key", ".pfx", ".p12"} or item.name in exclude_files or item.name.startswith(".env.") and item.name != ".env.example":
             continue
         if item.suffix.lower() in exclude_suffixes or item.name.endswith(".egg-info"):
             continue
@@ -357,10 +364,7 @@ targets = [
     p for p in sorted(release_dir.rglob("*"))
     if p.is_file()
     and p.name != "SHA256SUMS.txt"
-    and (
-        p.parent == release_dir
-        or p.parts[-2] in ("migrations", "scripts", "docs")
-    )
+
 ]
 lines = []
 for f in targets:

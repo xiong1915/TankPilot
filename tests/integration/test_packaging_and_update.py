@@ -145,6 +145,11 @@ def test_release_directory_completeness_checksums_and_hygiene() -> None:
         "docs/CAPTURE_CHECKLIST.md",
         "docs/AGENTS.md",
         "docs/PROGRESS.md",
+        "docs/SPEC.md",
+        "docs/HANDOFF.md",
+        "docs/TASKS.md",
+        "docs/TEST_REPORT.md",
+        "docs/README.md",
         "docs/TERMS_DEFAULT.md",
         "admin-web-dist/index.html",
     ]
@@ -194,6 +199,8 @@ def test_release_directory_completeness_checksums_and_hygiene() -> None:
                 low = entry.lower()
                 assert ".dev_keys/" not in low and not low.endswith("dev_keys.json")
                 assert not low.endswith("/.env") and not low.endswith("/.dev.vars")
+                assert not low.endswith((".dev.vars", ".pem", ".key", ".pfx", ".p12"))
+                assert "/logs/" not in low and "/diagnostics/" not in low
                 assert "/node_modules/" not in low and "/.venv/" not in low
                 if zip_name != SOURCE_ZIP_NAME:
                     assert not any(tok in low for tok in prohibited_tokens), (
@@ -230,6 +237,7 @@ def test_frozen_portable_apps_start_cleanly_and_post_update_check(
     pub_keys_dev_path = internal_dir / "assets" / "public_keys_dev.json"
     assert pub_keys_dev_path.is_file(), "Missing bundled assets/public_keys_dev.json"
     pub_keys_dev = json.loads(pub_keys_dev_path.read_text(encoding="utf-8"))
+    assert pub_keys_dev == json.loads((REPO_ROOT / "assets/public_keys_dev.json").read_text(encoding="utf-8"))
     assert isinstance(pub_keys_dev, dict)
     assert set(pub_keys_dev.keys()) == {
         "env",

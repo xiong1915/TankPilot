@@ -60,3 +60,6 @@
   - 当前环境无真实游戏客户端运行实例，所有视觉模板与任务引擎闭环基于 `assets/templates/mock/` 与 `MockGameWindow`（明确标记 `[MOCK]`）；已交付独立 `TankPilotCapture.exe`、`assets/CAPTURE_CHECKLIST.md` 与 `assets/templates/real/` 热加载目录待真机采集。
 - **完整 30 分钟与 8 小时独立长时压测 — `未执行测试`**:
   - 已交付可独立一键运行的 `scripts/stress_30m.ps1` 与 `scripts/stress_8h.ps1`（以及 `scripts/run_smoke.ps1`、`scripts/run_short_stress.ps1`），受对话运行时长限制，完整 30 分钟与 8 小时全过程未在本次会话中实际跑满，标注为 `未执行测试`（待人工按需离线执行并查看输出 CSV 时序指标）。
+
+## 2026-12-24 Codex 接管（以下更新优先于历史记录）
+恢复 V3.1，建立本地 Git 和双向单写协议。修复旧 ZIP 公钥缺失、自动绑定助手或最小化窗口、管理员默认密码和冒烟输出解码。短测长压脚本已接入 GPU 状态与 Esc。真实游戏确实在运行，已验证单帧 WGC，未操作游戏。详情见 TEST_REPORT，剩余条件见 TASKS。
