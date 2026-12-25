@@ -1,6 +1,6 @@
 # TankPilot 双向交接
-RELEASED Codex → Antigravity 2026-12-24。main 功能检查点 8942bdf，本次仅更新交接文档。检查 git log -1、git status -sb 和 AGENTS 第 5 节。原会话 718611cb-78ab-41fc-97c2-cc8a68d0034e 已停止更新，交接前复查原记录停在 19:09:27，后台进程未强杀。不要并行恢复。
-SPEC 取自该会话 scratch/.agents/teamwork/SPEC.md 和 transcript_full.jsonl 首条 V3.1。第 12 节末尾截断。先按 TEST_REPORT 核对发布状态，再按 TASKS 继续。历史 PROGRESS 不代表当前验收。
-桌面仅保留主程序，左侧素材采集→开始预览。用户实测大厅进入游戏→单人模式→常规模式（显示消耗 20，手动进入）→匹配→战斗（WASD 和左键，静止有挂机风险）→奖励结算右侧返回。已停止采集。只验证预览和离线回放，未开启 real，就绪条件见 TASKS。
-接入前确认 git status -sb 干净、git log -1 为交接提交、写入锁已释放，独占创建锁后再改为 ACTIVE。无待移交的未提交源码或后台开发任务。桌面便携程序独立运行，不代表持有仓库写入权。
-本机样本在 %LOCALAPPDATA%\TankPilot\data\captures\CUSTOM，文件时间段 20261224_114255 至 115350_232，未入库。优先按 TASKS 复核分辨率切换。开发签名包仅供本机测试。
+RELEASED Antigravity（会话 `9c09f737-6dcf-4072-9dc8-af5dd88a9042`，于 `2026-12-25` 完成阶段模块开发、全量测试与便携包重建并释放 `.git/tankpilot.writer`）。本轮功能检查点 `f10464f`（跨分辨率 2625×1470↔3840×2160 窗口/采集重绑与 WGC 缩放安全）、`58d1fe1`（实机过渡态识别、战斗/结算 HUD 解析与四重门禁 `RealBattlePolicy`），随后为本交接检查点。接管前检查 `git log -1`、`git status -sb` 和 `AGENTS.md` 第 5 节。原 Teamwork 会话 `718611cb-78ab-41fc-97c2-cc8a68d0034e` 已终止且禁止并行恢复。
+SPEC 取自该会话 scratch/.agents/teamwork/SPEC.md 和 transcript_full.jsonl 首条 V3.1（第 12 节末尾截断）。先按 TEST_REPORT 核对真实测试与外部阻塞状态，再按 TASKS 继续。
+当前真实测试基线（2026-12-25）：Python 130 单测 + 14 集成全绿、Backend 12 通过、Admin-Web 12 通过、`run_smoke.ps1` 通过、`build_portable.ps1 -Channel beta` 重建成功（主包 SHA-256 `9c77ab33f1a9e5eba31eba9b4a91a5db74aa4bfe16d8ddb3b1d44648c5615b2f`，开发签名，仅供本机测试）。仍严格保持 `MODE_SELECT` 消耗 20 手动确认，严禁提前将 `assets/templates/real/` 设为 `ready`。
+接入前确认 `git status -sb` 干净、`git log -1` 为本交接提交、`.git/tankpilot.writer` 已释放，独占创建锁后再改本文件为 `ACTIVE`。无未提交源码、无后台开发进程或待回收子任务。
+本机样本在 `%LOCALAPPDATA%\TankPilot\data\captures\CUSTOM`（44 帧，20261224_114255 至 115350_232），未入库。下一步（需真实 `dftk_game.exe` 运行）：在线复核 2625×1470↔3840×2160 切换重绑，补采胜利结算、取消匹配、日常任务与异常弹窗素材，并受控验证 `RealBattlePolicy` 与真机全链路；另有 `ISCC.exe` 安装包、Cloudflare 生产部署授权与 30m/8h 长测待外部条件就绪后执行。

@@ -29,3 +29,11 @@
   - 44 张本机实机 CUSTOM 素材精确互斥分类：`MATCHMAKING=5`、`IN_BATTLE=15`、`SETTLEMENT=3`、`BATTLE_LOADING=1`、`BATTLE_LOADOUT=1`、`LOBBY_LOADING=1`，0 歧义；战斗 HUD 速度识别命中 `>=12/15`（精确隔离左侧 `ZTZ-99A2` 车型字符）、血量识别命中 `>=7/15`，3 帧结算页银币 `13017` / 经验 `0` 全命中 `3/3`。
   - 护栏实测覆盖：未激活 `LicenseCheckError` 拦截、仅 `w/a/s/d` 短脉冲且零鼠标盲点、冷却节流、连续低速交替转向 `a`/`d`、失焦拦截、助手窗口拦截、UIPI 报错、分辨率切换过渡帧保护、非战斗场景拒发、暂停与加载过渡帧自动释键。
   - 外部条件阻塞：未向真实运行中的 `dftk_game.exe` 发送战斗输入；胜利结算、取消匹配、日常任务与异常弹窗仍待真机采集。
+- 真实环境测试通过（依赖核验 + 便携包重建/卫生审计/开发签名/换包回滚）+ 模拟环境测试通过（全量 Python 单测、后端、管理后台、集成与冒烟）。执行命令与结果：
+  - `D:\Apps\uv\uv.exe pip check --python D:\TankPilot\.venv\Scripts\python.exe` → `All installed packages are compatible`（44 packages）。
+  - `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\TankPilot\scripts\run_unit_tests.ps1` → Python `130 passed in 29.59s`；Backend `tsc --noEmit` + Vitest `12 passed in 13.92s`；Admin-Web Vitest `12 passed in 1.84s` + `vue-tsc && vite build` 成功（总计 `55.92s`）。
+  - `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\TankPilot\scripts\run_smoke.ps1` → `[SMOKE PASS] ... verified in 5.05s`（总耗时 `5.42s`）。
+  - `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\TankPilot\packaging\build_portable.ps1 -Channel beta` → `Dist audit PASSED`、`Build completed in 103.5s`、`TankPilot-v0.1.0-alpha.1-portable-win64.zip` SHA-256 `9c77ab33f1a9e5eba31eba9b4a91a5db74aa4bfe16d8ddb3b1d44648c5615b2f`（开发签名，30 entries `SHA256SUMS.txt`）。
+  - `D:\TankPilot\.venv\Scripts\python.exe -m pytest D:\TankPilot\tests\integration -v` → `14 passed in 40.88s`（含 `test_client_backend_e2e.py` 2、`test_mock_engine_e2e.py` 9、`test_packaging_and_update.py` 3）。
+  - 外部条件阻塞：`ISCC.exe` 未安装（无正式 EXE 安装包）；Cloudflare 无生产凭证/部署授权；`dftk_game.exe` 未运行（未执行真机在线分辨率切换与完整实机自动对局）。
+  - 未执行测试：完整 30 分钟与 8 小时离线长时压测脚本（`scripts/stress_30m.ps1` / `scripts/stress_8h.ps1`）留待用户手动执行。
