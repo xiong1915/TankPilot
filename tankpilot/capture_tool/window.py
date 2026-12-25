@@ -196,7 +196,14 @@ def _scene_hint(image) -> str:
     import cv2
     from tankpilot.vision.ocr_winrt import WinrtOcrEngine, compact_text
 
-    from tankpilot.vision.regular import match_phase, regular_entry, regular_lobby, settlement_return, solo_entry
+    from tankpilot.vision.regular import (
+        match_phase,
+        regular_entry,
+        regular_lobby,
+        settlement_return,
+        solo_entry,
+        transition_phase,
+    )
 
     phase = match_phase(image)
     if phase == "MATCHMAKING":
@@ -205,6 +212,13 @@ def _scene_hint(image) -> str:
         return "战斗界面 · 请手动操作 WASD 移动、左键开火"
     if settlement_return(image):
         return "奖励结算 · 已定位右侧「返回」"
+    trans = transition_phase(image)
+    if trans == "BATTLE_LOADING":
+        return "战前加载 · 队伍载入中"
+    if trans == "BATTLE_LOADOUT":
+        return "作战装置选择 · 等待自动关闭"
+    if trans == "LOBBY_LOADING":
+        return "返回大厅 · 场景加载中"
     if regular_entry(image):
         return "模式选择 · 已定位左侧常规模式「进入游戏」"
     h, w = image.shape[:2]

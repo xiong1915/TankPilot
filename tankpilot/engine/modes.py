@@ -11,6 +11,7 @@ from typing import Callable, Sequence
 import numpy as np
 
 from tankpilot.core.config import CustomStep, TaskConfig
+from tankpilot.engine.battle_policy import RealBattlePolicy
 from tankpilot.engine.fsm import EngineState, TaskFSM
 from tankpilot.engine.input_ctrl import InputController, SafetyBlockedError, VALID_NAMED_KEYS
 from tankpilot.vision.recognizer import HudNumbers, SceneRecognitionResult, SceneRecognizer
@@ -139,6 +140,10 @@ class _BattleLoopModeBase(BaseTaskMode):
     target_mode_button: str = "mode_btn_comprehensive"
     select_game_mode_first: bool = True
 
+    def __init__(self, task_config: TaskConfig) -> None:
+        super().__init__(task_config)
+        self._real_battle_policy = RealBattlePolicy()
+
     def _handle_lobby(self, ctx: ModeContext) -> None:
         if not self._cooldown_ready("LOBBY"):
             return
@@ -222,6 +227,9 @@ class _BattleLoopModeBase(BaseTaskMode):
         scene = ctx.recognition.scene
         self._ensure_fsm_for_scene(ctx, scene)
 
+        if scene != "IN_BATTLE" and self.task_config.source_mode == "real":
+            self._real_battle_policy.on_scene_exit(ctx.input_ctrl)
+
         if scene == "LOBBY":
             self._handle_lobby(ctx)
         elif scene == "MODE_SELECT":
@@ -229,7 +237,11 @@ class _BattleLoopModeBase(BaseTaskMode):
         elif scene == "MATCHMAKING":
             pass
         elif scene == "IN_BATTLE":
-            pass
+            if self.task_config.source_mode == "real":
+                self._real_battle_policy.step(
+                    frame_bgr=ctx.frame_bgr,
+                    input_ctrl=ctx.input_ctrl,
+                )
         elif scene == "BATTLE_SETTLEMENT":
             self._handle_settlement(ctx)
         elif scene == "DAILY_TASKS":

@@ -25,3 +25,7 @@
 - 真实环境测试通过（Win32 真实窗口缩放/重绑与本机 44 帧 CUSTOM 离线回放）+ 模拟环境测试通过（Mock 引擎/视觉/OCR 回归）。命令：`D:\TankPilot\.venv\Scripts\python.exe -m pytest D:\TankPilot\tests\unit\test_capture_and_tool.py D:\TankPilot\tests\unit\test_vision_ocr.py D:\TankPilot\tests\unit\test_regular.py D:\TankPilot\tests\unit\test_engine_core.py D:\TankPilot\tests\integration\test_mock_engine_e2e.py -v` → `67 passed in 29.53s`。
   - 新增真实 Win32 测试覆盖：`320×180 → 640×360 → 320×180` 实窗动态缩放（`SetWindowPos`）+ 跨分辨率 dHash 不丢帧；销毁旧 HWND 并重建同 PID+同标题窗口后 `rebind_window_target`、`ProcessMonitor`、`CaptureManager`（`rebind_count=1`）与 `CaptureWindow` 分辨率标签实时同步；本机 `%LOCALAPPDATA%\TankPilot\data\captures\CUSTOM` 44 张实机 PNG 全量通过 `ResolutionScaler(source_mode="real")` 且确认存在 `2625×1470 → 3840×2160` 与 `3840×2160 → 2625×1470` 切换边界。
   - 外部条件阻塞：当前本机未运行 `dftk_game.exe`，真机实切在线复核与完整自动对局尚未执行。
+- 真实环境测试通过（本机 44 帧 CUSTOM 实机素材 WinRT OCR 互斥回放）+ 模拟环境测试通过（`RealBattlePolicy` 四重门禁与 `TaskRunner` 过渡态防误停/暂停释键）。命令：`D:\TankPilot\.venv\Scripts\python.exe -m pytest D:\TankPilot\tests\unit\test_regular.py -v` → `29 passed in 5.26s`。
+  - 44 张本机实机 CUSTOM 素材精确互斥分类：`MATCHMAKING=5`、`IN_BATTLE=15`、`SETTLEMENT=3`、`BATTLE_LOADING=1`、`BATTLE_LOADOUT=1`、`LOBBY_LOADING=1`，0 歧义；战斗 HUD 速度识别命中 `>=12/15`（精确隔离左侧 `ZTZ-99A2` 车型字符）、血量识别命中 `>=7/15`，3 帧结算页银币 `13017` / 经验 `0` 全命中 `3/3`。
+  - 护栏实测覆盖：未激活 `LicenseCheckError` 拦截、仅 `w/a/s/d` 短脉冲且零鼠标盲点、冷却节流、连续低速交替转向 `a`/`d`、失焦拦截、助手窗口拦截、UIPI 报错、分辨率切换过渡帧保护、非战斗场景拒发、暂停与加载过渡帧自动释键。
+  - 外部条件阻塞：未向真实运行中的 `dftk_game.exe` 发送战斗输入；胜利结算、取消匹配、日常任务与异常弹窗仍待真机采集。

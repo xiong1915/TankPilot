@@ -328,6 +328,7 @@ class TaskRunner:
     def pause(self, reason: str = "user_pause") -> None:
         with self._lock:
             self._pause_event.set()
+            self.input_ctrl.release_held_inputs()
             if self.fsm.state not in (EngineState.IDLE, EngineState.STOPPING, EngineState.EMERGENCY_STOPPED, EngineState.FAULTED):
                 self.fsm.force_halt(EngineState.PAUSED, reason=reason)
             if self._session_uuid is not None:
@@ -361,6 +362,7 @@ class TaskRunner:
                 self._stop_reason = reason
             self._stop_event.set()
             self._pause_event.clear()
+            self.input_ctrl.release_held_inputs()
             self.scheduler.cancel()
             if self.fsm.state not in (EngineState.IDLE, EngineState.EMERGENCY_STOPPED, EngineState.FAULTED):
                 self.fsm.force_halt(EngineState.STOPPING, reason=reason)
@@ -446,6 +448,7 @@ class TaskRunner:
         if target <= 0 or target == self._hwnd:
             return
         old_hwnd = self._hwnd
+        self.input_ctrl.release_held_inputs()
         self._hwnd = target
         self.input_ctrl.set_hwnd(target)
         if self.process_monitor.hwnd != target:
@@ -753,6 +756,27 @@ class TaskRunner:
                 self._current_scene = rec.scene
                 self._scene_confidence = rec.confidence
                 self.capture_manager.set_scene_state(rec.scene)
+
+                # In real mode, recognize non-interactive loading/loadout transitions so
+                # 10-15s map/lobby loading screens do not falsely trip unknown_scene_patience.
+                if (
+                    self.task_config.source_mode == "real"
+                    and rec.is_unknown
+                    and rec.resolution_check.supported
+                ):
+                    from tankpilot.vision.regular import transition_phase
+
+                    trans = transition_phase(packet.image)
+                    if trans is not None:
+                        self.input_ctrl.release_held_inputs()
+                        self._current_scene = trans
+                        self._scene_confidence = 0.90
+                        self.anomaly.mark_progress((trans, self._battles_total))
+                        self._sample_metrics()
+                        self._emit_status()
+                        interval = self.capture_manager.fps_controller.min_interval_seconds
+                        self._stop_event.wait(timeout=min(0.5, max(0.05, interval)))
+                        continue
 
                 if self.fsm.state == EngineState.FINDING_WINDOW and not rec.is_unknown and not rec.is_popup:
                     target_init = {

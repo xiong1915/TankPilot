@@ -614,9 +614,8 @@ class InputController:
 
         return cleaned
 
-    def emergency_abort(self) -> dict[str, int]:
-        """Immediately cancel pending waits/actions and release any held keys or mouse buttons."""
-        self._abort_event.set()
+    def release_held_inputs(self) -> dict[str, int]:
+        """Safely release any currently held keys/mouse buttons without setting abort state."""
         released_keys = 0
         released_buttons = 0
         with self._lock:
@@ -626,7 +625,7 @@ class InputController:
                     self._adapter.key_up(hwnd, vk, kname)
                     released_keys += 1
                 except Exception as exc:
-                    logger.debug("Ignoring error releasing key %s during emergency abort: %s", kname, exc)
+                    logger.debug("Ignoring error releasing key %s: %s", kname, exc)
                 finally:
                     self._held_vks.pop(vk, None)
 
@@ -635,11 +634,16 @@ class InputController:
                     self._adapter.mouse_up_client(hwnd, px, py, button=button)
                     released_buttons += 1
                 except Exception as exc:
-                    logger.debug("Ignoring error releasing mouse %s during emergency abort: %s", button, exc)
+                    logger.debug("Ignoring error releasing mouse %s: %s", button, exc)
                 finally:
                     self._held_mouse_buttons.pop(button, None)
 
         return {"released_keys": released_keys, "released_buttons": released_buttons}
+
+    def emergency_abort(self) -> dict[str, int]:
+        """Immediately cancel pending waits/actions and release any held keys or mouse buttons."""
+        self._abort_event.set()
+        return self.release_held_inputs()
 
 
 __all__ = [
