@@ -36,9 +36,9 @@ REAL_TEMPLATES_DIR = REPO_ROOT / "assets" / "templates" / "real"
 def test_scaler_supported_and_rejected_matrix() -> None:
     real_scaler = ResolutionScaler(allow_mock_scaled=False)
 
-    # Verified 16:9 resolutions + supported DPI scales
-    for w, h in ((1920, 1080), (2560, 1440), (3840, 2160)):
-        for dpi in (100, 125, 150, 200):
+    # Verified 16:9 resolutions + supported DPI scales (including 2625x1470 @ 175% DPI real captures)
+    for w, h in ((1920, 1080), (2560, 1440), (2625, 1470), (3840, 2160)):
+        for dpi in (100, 125, 150, 175, 200):
             chk = real_scaler.check_resolution(w, h, dpi_percent=dpi, source_mode="real")
             assert chk.supported is True
             assert chk.status == "supported"

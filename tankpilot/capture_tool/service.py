@@ -95,6 +95,7 @@ class CaptureService:
         self._output_dir.mkdir(parents=True, exist_ok=True)
         self._stats = CaptureToolStats()
         self._last_saved_dhash: int | None = None
+        self._last_saved_resolution: tuple[int, int] | None = None
         self._seq: int = 0
 
     @property
@@ -133,6 +134,7 @@ class CaptureService:
     def reset_dedup(self) -> None:
         with self._lock:
             self._last_saved_dhash = None
+            self._last_saved_resolution = None
 
     def save_frame(
         self,
@@ -155,8 +157,15 @@ class CaptureService:
                 self._stats.pure_color_count += 1
                 return SaveResult(saved=False, image_path=None, metadata_path=None, skipped_reason="pure_color")
 
+            h, w = packet.image.shape[:2]
+            cur_res = (int(w), int(h))
+            resolution_changed = (
+                self._last_saved_resolution is not None
+                and cur_res != self._last_saved_resolution
+            )
+
             dhash = compute_dhash(packet.image)
-            if dedup_enabled and self._last_saved_dhash is not None:
+            if dedup_enabled and not resolution_changed and self._last_saved_dhash is not None:
                 if hamming_distance(self._last_saved_dhash, dhash) <= max(0, int(dedup_threshold)):
                     self._stats.skipped_duplicates += 1
                     return SaveResult(
@@ -208,6 +217,7 @@ class CaptureService:
             )
 
             self._last_saved_dhash = dhash
+            self._last_saved_resolution = cur_res
             self._stats.saved_count += 1
             self._stats.total_bytes += len(raw_bytes)
             self._stats.active_backend = packet.backend

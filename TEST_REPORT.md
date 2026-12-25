@@ -20,3 +20,8 @@
 2026-12-24 单人常规一局，用户操作，临时采集已结束。真实 CUSTOM 本地 44 帧及各自 1920×1080 缩放回放 match_phase 和 settlement_return 断言通过。每组匹配 5、战斗 15、失败结算 3、其余 21 不触发上述判定。原战斗 3840×2160、匹配和结算 2625×1470。属于同局调试样本，不能外推至胜利或其他设备。定向 test_regular、test_mock_engine_e2e、test_capture_and_tool 共 39 项通过。未发送实战输入。
 单人常规版便携构建 105.1 秒，开发签名，打包与更新测试 3 项通过。校验主包 SHA256 后解压到 0.1.0-alpha.1-solo，已回读唯一桌面快捷方式。旧实例未强制关闭，新 GUI 尚未重启验收。
 2026-12-24 19:59 交接复核：源码、测试及打包目录相对 8942bdf 无差异。核实本机 CUSTOM 对局时间段内有 44 张 PNG，观察到 solo 便携版主窗口标题。未复测交互或重跑测试，沿用上条 39+3 项结果。未验证完整自动对局。
+
+# 2026-12-25 Antigravity 接管测试记录
+- 真实环境测试通过（Win32 真实窗口缩放/重绑与本机 44 帧 CUSTOM 离线回放）+ 模拟环境测试通过（Mock 引擎/视觉/OCR 回归）。命令：`D:\TankPilot\.venv\Scripts\python.exe -m pytest D:\TankPilot\tests\unit\test_capture_and_tool.py D:\TankPilot\tests\unit\test_vision_ocr.py D:\TankPilot\tests\unit\test_regular.py D:\TankPilot\tests\unit\test_engine_core.py D:\TankPilot\tests\integration\test_mock_engine_e2e.py -v` → `67 passed in 29.53s`。
+  - 新增真实 Win32 测试覆盖：`320×180 → 640×360 → 320×180` 实窗动态缩放（`SetWindowPos`）+ 跨分辨率 dHash 不丢帧；销毁旧 HWND 并重建同 PID+同标题窗口后 `rebind_window_target`、`ProcessMonitor`、`CaptureManager`（`rebind_count=1`）与 `CaptureWindow` 分辨率标签实时同步；本机 `%LOCALAPPDATA%\TankPilot\data\captures\CUSTOM` 44 张实机 PNG 全量通过 `ResolutionScaler(source_mode="real")` 且确认存在 `2625×1470 → 3840×2160` 与 `3840×2160 → 2625×1470` 切换边界。
+  - 外部条件阻塞：当前本机未运行 `dftk_game.exe`，真机实切在线复核与完整自动对局尚未执行。

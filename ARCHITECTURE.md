@@ -106,3 +106,4 @@
 
 素材采集由 MainWindow 按需创建同进程子窗口，复用独立采集器。预览线程每两秒尝试本机 OCR。真实战斗循环只在 MODE_SELECT 识别后由 vision/regular.py 复核左卡、相邻天梯标题与左侧按钮，再经 InputController 安全检查。预览提示不驱动输入，缺失真实模板时保留启动保护。
 常规流程由 vision/regular.py 校验局部文字和 HUD，capture_tool/window.py 仅提示。进入常规涉及消耗，须手动点击。结算需三个统计标签和独立返回文字，受引擎原有门禁约束。
+跨分辨率与句柄重绑链路：`ResolutionScaler` 将已实测的 `2625×1470`（175% DPI / 168 DPI 窗口）纳入 `VERIFIED_RESOLUTIONS`（仍拒绝未测分辨率、非 16:9 与独占全屏）。`WgcCaptureBackend` 按 `frame.content_size` 裁剪缩小过渡纹理并丢弃放大期间的截断旧纹理，且在窗口客户区/扩展边框变化时立即失效旧帧缓存；`rebind_window_target` / `ProcessMonitor` / `CaptureManager` / `TaskRunner` 在同 PID 或游戏进程重建主窗口时自动同步新 `HWND` 并重置跨分辨率 dHash 去重状态，同时严守 UIPI 检查与助手窗口排除。

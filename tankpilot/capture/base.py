@@ -48,6 +48,7 @@ class CaptureStats:
     dropped_duplicates: int = 0
     active_backend: str = "none"
     recovery_count: int = 0
+    rebind_count: int = 0
     last_error: str = ""
 
 

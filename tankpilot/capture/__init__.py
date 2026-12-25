@@ -25,8 +25,10 @@ from tankpilot.capture.window_finder import (
     check_uipi_access,
     find_game_window,
     inspect_window,
+    is_assistant_window,
     is_window_supported_mode,
     list_windows,
+    rebind_window_target,
 )
 
 __all__ = [
@@ -51,7 +53,9 @@ __all__ = [
     "find_game_window",
     "hamming_distance",
     "inspect_window",
+    "is_assistant_window",
     "is_pure_color",
     "is_window_supported_mode",
     "list_windows",
+    "rebind_window_target",
 ]

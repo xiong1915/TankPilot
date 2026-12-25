@@ -7,7 +7,12 @@ from dataclasses import dataclass
 
 import psutil
 
-from tankpilot.capture.window_finder import UIPI_ELEVATION_MESSAGE, WindowInfo, inspect_window
+from tankpilot.capture.window_finder import (
+    UIPI_ELEVATION_MESSAGE,
+    WindowInfo,
+    inspect_window,
+    rebind_window_target,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +28,8 @@ class ProcessHealthStatus:
     minimized_duration_s: float
     uipi_accessible: bool
     window_info: WindowInfo | None = None
+    rebound: bool = False
+    previous_hwnd: int = 0
 
 
 class ProcessMonitor:
@@ -32,6 +39,8 @@ class ProcessMonitor:
         self._minimized_grace_seconds = max(0.5, float(minimized_grace_seconds))
         self._hwnd: int = 0
         self._pid: int = 0
+        self._title: str = ""
+        self._process_name: str = ""
         self._minimized_since: float | None = None
 
     @property
@@ -45,11 +54,17 @@ class ProcessMonitor:
     def attach(self, hwnd: int, pid: int | None = None) -> None:
         self._hwnd = int(hwnd)
         self._minimized_since = None
+        info = inspect_window(self._hwnd) if self._hwnd > 0 else None
         if pid is not None and pid > 0:
             self._pid = int(pid)
         else:
-            info = inspect_window(self._hwnd)
             self._pid = info.process_id if info is not None else 0
+        if info is not None:
+            self._title = info.title
+            self._process_name = info.process_name
+        else:
+            self._title = ""
+            self._process_name = ""
 
     def _is_pid_alive(self) -> bool:
         if self._pid <= 0:
@@ -81,6 +96,26 @@ class ProcessMonitor:
                 window_info=None,
             )
 
+        rebound = False
+        previous_hwnd = self._hwnd
+        if (info is None or not info.exists) and pid_alive and self._pid > 0:
+            candidate = rebind_window_target(
+                self._hwnd,
+                last_pid=self._pid,
+                last_title=self._title,
+                last_process_name=self._process_name,
+                exclude_hwnd=self._hwnd,
+            )
+            if candidate is not None and candidate.hwnd != self._hwnd:
+                self._hwnd = candidate.hwnd
+                if candidate.title:
+                    self._title = candidate.title
+                if candidate.process_name:
+                    self._process_name = candidate.process_name
+                self._minimized_since = None
+                info = candidate
+                rebound = True
+
         if info is None or not info.exists:
             return ProcessHealthStatus(
                 healthy=False,
@@ -96,6 +131,10 @@ class ProcessMonitor:
 
         if self._pid <= 0 and info.process_id > 0:
             self._pid = info.process_id
+        if not self._title and info.title:
+            self._title = info.title
+        if not self._process_name and info.process_name:
+            self._process_name = info.process_name
 
         if not info.uipi_accessible:
             return ProcessHealthStatus(
@@ -108,6 +147,8 @@ class ProcessMonitor:
                 minimized_duration_s=0.0,
                 uipi_accessible=False,
                 window_info=info,
+                rebound=rebound,
+                previous_hwnd=previous_hwnd if rebound else 0,
             )
 
         if not info.visible:
@@ -121,6 +162,8 @@ class ProcessMonitor:
                 minimized_duration_s=0.0,
                 uipi_accessible=True,
                 window_info=info,
+                rebound=rebound,
+                previous_hwnd=previous_hwnd if rebound else 0,
             )
 
         if info.minimized:
@@ -138,6 +181,8 @@ class ProcessMonitor:
                     minimized_duration_s=duration,
                     uipi_accessible=True,
                     window_info=info,
+                    rebound=rebound,
+                    previous_hwnd=previous_hwnd if rebound else 0,
                 )
             return ProcessHealthStatus(
                 healthy=True,
@@ -149,19 +194,23 @@ class ProcessMonitor:
                 minimized_duration_s=duration,
                 uipi_accessible=True,
                 window_info=info,
+                rebound=rebound,
+                previous_hwnd=previous_hwnd if rebound else 0,
             )
 
         self._minimized_since = None
         return ProcessHealthStatus(
             healthy=True,
-            reason_code="ok",
-            message="目标窗口状态正常",
+            reason_code="rebound" if rebound else "ok",
+            message="目标游戏窗口句柄已自动重绑" if rebound else "目标窗口状态正常",
             window_exists=True,
             process_alive=True,
             minimized=False,
             minimized_duration_s=0.0,
             uipi_accessible=True,
             window_info=info,
+            rebound=rebound,
+            previous_hwnd=previous_hwnd if rebound else 0,
         )
 
 

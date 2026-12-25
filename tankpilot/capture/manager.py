@@ -20,7 +20,12 @@ from tankpilot.capture.base import (
 )
 from tankpilot.capture.bitblt_backend import BitBltCaptureBackend
 from tankpilot.capture.wgc_backend import WgcCaptureBackend
-from tankpilot.capture.window_finder import UIPI_ELEVATION_MESSAGE, inspect_window
+from tankpilot.capture.window_finder import (
+    UIPI_ELEVATION_MESSAGE,
+    WindowInfo,
+    inspect_window,
+    rebind_window_target,
+)
 
 BackendMode = Literal["auto", "wgc", "bitblt"]
 ACTIVE_SCENES = frozenset({"in_battle", "battle", "active", "matchmaking", "IN_BATTLE", "MATCHMAKING"})
@@ -124,8 +129,13 @@ class CaptureManager:
         self._bitblt: CaptureBackend = bitblt_backend or BitBltCaptureBackend()
         self._active: CaptureBackend | None = None
         self._hwnd: int = 0
+        self._target_pid: int = 0
+        self._target_title: str = ""
+        self._target_process_name: str = ""
+        self._target_info: WindowInfo | None = None
         self._last_wgc_attempt: float = 0.0
         self._last_dhash: int | None = None
+        self._last_frame_size: tuple[int, int] | None = None
         self._consecutive_failures: int = 0
         self._consecutive_pure_color: int = 0
 
@@ -136,6 +146,11 @@ class CaptureManager:
     @property
     def hwnd(self) -> int:
         return self._hwnd
+
+    @property
+    def target_window_info(self) -> WindowInfo | None:
+        with self._lock:
+            return self._target_info
 
     @property
     def stats(self) -> CaptureStats:
@@ -150,6 +165,7 @@ class CaptureManager:
                 dropped_duplicates=self._stats.dropped_duplicates,
                 active_backend=self._stats.active_backend,
                 recovery_count=self._stats.recovery_count,
+                rebind_count=self._stats.rebind_count,
                 last_error=self._stats.last_error,
             )
 
@@ -180,12 +196,57 @@ class CaptureManager:
             if not info.uipi_accessible:
                 raise CaptureAccessDeniedError(info.uipi_error or UIPI_ELEVATION_MESSAGE)
             self._hwnd = target
+            self._target_pid = info.process_id
+            self._target_title = info.title
+            self._target_process_name = info.process_name
+            self._target_info = info
             self._last_dhash = None
+            self._last_frame_size = None
             self._consecutive_failures = 0
             self._consecutive_pure_color = 0
             self.fps_controller.reset()
             backend = self._select_backend_for_hwnd(target)
             return backend.name
+
+    def _try_rebind_target(self) -> bool:
+        """Attempt to rebind to a recreated top-level HWND for the same game process/title."""
+        if self._hwnd <= 0 and self._target_pid <= 0 and not self._target_title:
+            return False
+        cur = inspect_window(self._hwnd) if self._hwnd > 0 else None
+        if (
+            cur is not None
+            and cur.exists
+            and cur.visible
+            and not cur.minimized
+            and cur.client_width > 0
+            and cur.client_height > 0
+        ):
+            self._target_info = cur
+            return False
+
+        rebound = rebind_window_target(
+            self._hwnd,
+            last_pid=self._target_pid,
+            last_title=self._target_title,
+            last_process_name=self._target_process_name,
+            exclude_hwnd=self._hwnd,
+        )
+        if rebound is None or rebound.hwnd == self._hwnd:
+            return False
+        if not rebound.uipi_accessible:
+            raise CaptureAccessDeniedError(rebound.uipi_error or UIPI_ELEVATION_MESSAGE)
+
+        self._hwnd = rebound.hwnd
+        self._target_pid = rebound.process_id or self._target_pid
+        self._target_title = rebound.title or self._target_title
+        self._target_process_name = rebound.process_name or self._target_process_name
+        self._target_info = rebound
+        self._last_dhash = None
+        self._last_frame_size = None
+        self._select_backend_for_hwnd(rebound.hwnd)
+        self._stats.rebind_count += 1
+        self._stats.recovery_count += 1
+        return True
 
     def _select_backend_for_hwnd(self, hwnd: int) -> CaptureBackend:
         if self.backend_mode == "bitblt":
@@ -265,7 +326,17 @@ class CaptureManager:
                 self._stats.failure_count += 1
                 self._consecutive_failures += 1
                 self._stats.last_error = str(exc)
-                if self.backend_mode == "auto" and self._active is self._wgc:
+                if self._try_rebind_target():
+                    assert self._active is not None
+                    try:
+                        packet = self._active.capture_frame()
+                    except CaptureAccessDeniedError:
+                        raise
+                    except CaptureError as exc_rebind:
+                        self._stats.failure_count += 1
+                        self._stats.last_error = str(exc_rebind)
+                        packet = None
+                if packet is None and self.backend_mode == "auto" and self._active is self._wgc:
                     # Immediate fallback to BitBlt
                     self._bitblt.attach(self._hwnd)
                     self._active = self._bitblt
@@ -279,7 +350,7 @@ class CaptureManager:
                         self._stats.failure_count += 1
                         self._stats.last_error = str(exc2)
                         return None
-                else:
+                elif packet is None:
                     return None
 
             if packet is None:
@@ -309,12 +380,25 @@ class CaptureManager:
             else:
                 self._consecutive_pure_color = 0
 
+            cur_size = (int(packet.width), int(packet.height))
+            resolution_changed = (
+                self._last_frame_size is not None and cur_size != self._last_frame_size
+            )
+            if resolution_changed:
+                self._last_dhash = None
+
             if self.dedup_enabled:
                 cur_hash = compute_dhash(packet.image)
-                if self._last_dhash is not None and hamming_distance(self._last_dhash, cur_hash) <= self.dedup_threshold:
+                if (
+                    not resolution_changed
+                    and self._last_dhash is not None
+                    and hamming_distance(self._last_dhash, cur_hash) <= self.dedup_threshold
+                ):
                     self._stats.dropped_duplicates += 1
                     return None
                 self._last_dhash = cur_hash
+
+            self._last_frame_size = cur_size
 
             self._stats.frames_captured += 1
             self._stats.last_latency_ms = round(elapsed_ms, 2)
@@ -333,6 +417,7 @@ class CaptureManager:
     def reset_dedup(self) -> None:
         with self._lock:
             self._last_dhash = None
+            self._last_frame_size = None
 
     def close(self) -> None:
         with self._lock:
@@ -343,6 +428,11 @@ class CaptureManager:
                     pass
             self._active = None
             self._hwnd = 0
+            self._target_pid = 0
+            self._target_title = ""
+            self._target_process_name = ""
+            self._target_info = None
+            self._last_frame_size = None
             self._stats.active_backend = "none"
 
     def __enter__(self) -> CaptureManager:

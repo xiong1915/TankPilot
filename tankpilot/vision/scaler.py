@@ -14,10 +14,11 @@ REFERENCE_SIZE: tuple[int, int] = (REFERENCE_WIDTH, REFERENCE_HEIGHT)
 TARGET_ASPECT_RATIO = 16.0 / 9.0
 ASPECT_TOLERANCE = 0.015
 
-# Explicitly verified 16:9 windowed / borderless resolutions (SPEC §4.5.1)
+# Explicitly verified 16:9 windowed / borderless resolutions (SPEC §4.5.1 + 175% DPI real-game capture)
 VERIFIED_RESOLUTIONS: tuple[tuple[int, int], ...] = (
     (1920, 1080),
     (2560, 1440),
+    (2625, 1470),
     (3840, 2160),
 )
 
@@ -27,7 +28,7 @@ MOCK_SCALED_RESOLUTIONS: tuple[tuple[int, int], ...] = (
     (960, 540),
 )
 
-SUPPORTED_DPI_SCALES: tuple[int, ...] = (100, 125, 150, 200)
+SUPPORTED_DPI_SCALES: tuple[int, ...] = (100, 125, 150, 175, 200)
 
 
 @dataclass(frozen=True, slots=True)

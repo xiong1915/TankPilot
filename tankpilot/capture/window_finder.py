@@ -420,6 +420,25 @@ def list_windows(
     return results
 
 
+_GENERIC_HOST_PROCESSES = frozenset(
+    {
+        "python.exe",
+        "pythonw.exe",
+        "pytest.exe",
+        "explorer.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "pwsh.exe",
+    }
+)
+
+
+def is_assistant_window(title: str) -> bool:
+    """Return True if the window title belongs to TankPilot's own assistant or capture UI."""
+    title_l = title.strip().lower()
+    return title_l.startswith(("tankpilot 巅峰坦克助手", "tankpilot capture"))
+
+
 def find_game_window(
     title_patterns: Sequence[str] | Iterable[str] | None = None,
     process_patterns: Sequence[str] | Iterable[str] | None = None,
@@ -434,7 +453,7 @@ def find_game_window(
     scored: list[tuple[int, WindowInfo]] = []
     for win in candidates:
         title_l = win.title.lower()
-        if win.minimized or title_l.startswith(("tankpilot 巅峰坦克助手", "tankpilot capture")):
+        if win.minimized or is_assistant_window(win.title):
             continue
         proc_l = win.process_name.lower()
         score = 0
@@ -452,6 +471,89 @@ def find_game_window(
             if win.is_foreground:
                 score += 5
             scored.append((score, win))
+
+    if not scored:
+        return None
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return scored[0][1]
+
+
+def rebind_window_target(
+    last_hwnd: int,
+    *,
+    last_pid: int = 0,
+    last_title: str = "",
+    last_process_name: str = "",
+    exclude_hwnd: int = 0,
+    min_width: int = 100,
+    min_height: int = 100,
+) -> WindowInfo | None:
+    """Re-locate the target game window after resolution switch or HWND recreation.
+
+    Preserves strict isolation: never binds to TankPilot's own assistant/capture
+    windows and avoids cross-binding unrelated windows hosted by generic processes
+    such as ``python.exe``.
+    """
+    if last_hwnd > 0 and last_hwnd != exclude_hwnd:
+        cur = inspect_window(last_hwnd)
+        if (
+            cur is not None
+            and cur.exists
+            and cur.visible
+            and not cur.minimized
+            and cur.client_width >= min_width
+            and cur.client_height >= min_height
+        ):
+            return cur
+
+    title_norm = last_title.strip().lower()
+    proc_norm = last_process_name.strip().lower()
+    is_generic_host = proc_norm in _GENERIC_HOST_PROCESSES
+
+    candidates = list_windows(
+        visible_only=True,
+        include_untitled=True,
+        min_width=min_width,
+        min_height=min_height,
+    )
+    scored: list[tuple[tuple[int, int, int], WindowInfo]] = []
+    for win in candidates:
+        if win.hwnd == exclude_hwnd or win.minimized or is_assistant_window(win.title):
+            continue
+        win_title = win.title.strip().lower()
+        win_proc = win.process_name.strip().lower()
+
+        same_pid = last_pid > 0 and win.process_id == last_pid
+        same_proc = bool(proc_norm) and win_proc == proc_norm
+        exact_title = bool(title_norm) and win_title == title_norm
+        partial_title = bool(title_norm) and bool(win_title) and (
+            title_norm in win_title or win_title in title_norm
+        )
+
+        score = 0
+        if same_pid:
+            if exact_title:
+                score = 120
+            elif partial_title:
+                score = 105
+            elif not is_generic_host and (not title_norm or not win_title):
+                score = 95
+            elif not is_generic_host and not title_norm:
+                score = 90
+        elif same_proc and not is_generic_host:
+            if exact_title:
+                score = 88
+            elif partial_title:
+                score = 82
+            elif not title_norm or not win_title:
+                score = 78
+        elif exact_title:
+            score = 75
+
+        if score > 0:
+            fg_bonus = 1 if win.is_foreground else 0
+            area = win.client_width * win.client_height
+            scored.append(((score, fg_bonus, area), win))
 
     if not scored:
         return None
@@ -489,7 +591,9 @@ __all__ = [
     "get_window_dpi",
     "get_window_title",
     "inspect_window",
+    "is_assistant_window",
     "is_window_cloaked",
     "is_window_supported_mode",
     "list_windows",
+    "rebind_window_target",
 ]

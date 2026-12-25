@@ -441,6 +441,22 @@ class TaskRunner:
             ocr_latency_ms=rec_stats.avg_ocr_ms,
         )
 
+    def _sync_rebound_hwnd(self, new_hwnd: int, *, source: str) -> None:
+        target = int(new_hwnd)
+        if target <= 0 or target == self._hwnd:
+            return
+        old_hwnd = self._hwnd
+        self._hwnd = target
+        self.input_ctrl.set_hwnd(target)
+        if self.process_monitor.hwnd != target:
+            self.process_monitor.attach(target)
+        if self._frame_provider is None and self.capture_manager.hwnd != target:
+            try:
+                self.capture_manager.attach(target)
+            except CaptureError as exc:
+                logger.warning("CaptureManager rebind attach failed (%s -> %s): %s", old_hwnd, target, exc)
+        logger.info("Synced rebound target HWND via %s: %s -> %s", source, old_hwnd, target)
+
     def _ensure_target_attached(self) -> bool:
         if self._frame_provider is not None:
             return True
@@ -453,8 +469,10 @@ class TaskRunner:
             self._hwnd = win.hwnd
 
         self.input_ctrl.set_hwnd(self._hwnd)
-        self.process_monitor.attach(self._hwnd)
-        self.capture_manager.attach(self._hwnd)
+        if self.process_monitor.hwnd != self._hwnd:
+            self.process_monitor.attach(self._hwnd)
+        if self.capture_manager.hwnd != self._hwnd:
+            self.capture_manager.attach(self._hwnd)
         return True
 
     def _capture_next_frame(self) -> FramePacket | None:
@@ -684,13 +702,16 @@ class TaskRunner:
 
                 # Check process/window health
                 health = self._check_window_health()
-                if health is not None and not health.healthy:
-                    dec = self.anomaly.evaluate_process_health(health)
-                    if self._apply_anomaly_decision(dec):
-                        if self._stop_event.is_set():
-                            final_status = "faulted" if self.fsm.state == EngineState.FAULTED else "stopped"
-                            break
-                        continue
+                if health is not None:
+                    if health.rebound and health.window_info is not None:
+                        self._sync_rebound_hwnd(health.window_info.hwnd, source="process_monitor")
+                    if not health.healthy:
+                        dec = self.anomaly.evaluate_process_health(health)
+                        if self._apply_anomaly_decision(dec):
+                            if self._stop_event.is_set():
+                                final_status = "faulted" if self.fsm.state == EngineState.FAULTED else "stopped"
+                                break
+                            continue
 
                 # Capture frame
                 try:
@@ -707,6 +728,9 @@ class TaskRunner:
                             break
                     time.sleep(0.1)
                     continue
+
+                if self._frame_provider is None and self.capture_manager.hwnd > 0 and self.capture_manager.hwnd != self._hwnd:
+                    self._sync_rebound_hwnd(self.capture_manager.hwnd, source="capture_manager")
 
                 if packet is None:
                     dec = self.anomaly.evaluate_capture_failure("捕获帧为空")

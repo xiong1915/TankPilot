@@ -596,9 +596,23 @@ class CaptureWindow(QMainWindow):
                 self._bridge.error_occurred.emit(str(exc))
             self._worker_stop.wait(0.15)
 
+    def _sync_live_window_state(self, packet: FramePacket) -> None:
+        self.stat_res_val.setText(
+            f"{packet.width}x{packet.height} / {packet.dpi}dpi ({packet.scaling:.2f}x)"
+        )
+        live_info = self._manager.target_window_info
+        if live_info is not None and (
+            self._selected_window is None or live_info.hwnd != self._selected_window.hwnd
+        ):
+            self._selected_window = live_info
+            self.status_label.setText(
+                f"状态：已自动重绑「{live_info.title}」({packet.width}x{packet.height}, 后端: {packet.backend})"
+            )
+
     def _on_frame_ready(self, packet: FramePacket, cstats: CaptureStats) -> None:
         self._latest_packet = packet
         self._service.update_capture_telemetry(cstats)
+        self._sync_live_window_state(packet)
         self._render_preview(packet)
         self._refresh_stats_labels()
 
@@ -656,6 +670,7 @@ class CaptureWindow(QMainWindow):
 
         self._latest_packet = packet
         self._service.update_capture_telemetry(self._manager.stats)
+        self._sync_live_window_state(packet)
         self._render_preview(packet)
 
         res = self._service.save_frame(

@@ -259,6 +259,8 @@ class WgcCaptureBackend(CaptureBackend):
         self._pool_size: tuple[int, int] = (0, 0)
         self._latest_bgr: np.ndarray | None = None
         self._latest_generation: int = -1
+        self._latest_content_size: tuple[int, int] = (0, 0)
+        self._last_window_geom: tuple[int, int, int, int] | None = None
 
     def is_available(self) -> bool:
         if time.monotonic() < self._retry_at:
@@ -282,6 +284,8 @@ class WgcCaptureBackend(CaptureBackend):
             self._hwnd = target
             self._generation += 1
             self._latest_bgr = None
+            self._latest_content_size = (0, 0)
+            self._last_window_geom = None
             self._frame_event.clear()
 
             info = inspect_window(target)
@@ -361,9 +365,10 @@ class WgcCaptureBackend(CaptureBackend):
                     )
                     self._pool_size = (cw, ch)
 
-                bgr = self._surface_to_bgr(frame.surface)
+                bgr = self._surface_to_bgr(frame.surface, expected_size=(cw, ch))
                 if bgr is not None:
                     self._latest_bgr = bgr
+                    self._latest_content_size = (cw, ch)
                     self._latest_generation = generation
                     self._frame_event.set()
             except Exception:
@@ -417,7 +422,12 @@ class WgcCaptureBackend(CaptureBackend):
         self._staging_fmt = fmt
         return self._staging_tex
 
-    def _surface_to_bgr(self, surface: d3d11.IDirect3DSurface) -> np.ndarray | None:
+    def _surface_to_bgr(
+        self,
+        surface: d3d11.IDirect3DSurface,
+        *,
+        expected_size: tuple[int, int] | None = None,
+    ) -> np.ndarray | None:
         raw_surf = wr.interface_pointer(surface)
         if not raw_surf:
             return None
@@ -450,6 +460,12 @@ class WgcCaptureBackend(CaptureBackend):
             w, h = int(desc.Width), int(desc.Height)
             if w <= 0 or h <= 0:
                 return None
+            if expected_size is not None:
+                exp_w, exp_h = int(expected_size[0]), int(expected_size[1])
+                if exp_w > 0 and exp_h > 0 and (w < exp_w or h < exp_h):
+                    # Discard truncated transitional frame while frame pool is expanding
+                    # (e.g., 2625x1470 -> 3840x2160) so caller waits for full-sized texture.
+                    return None
 
             stg_ptr = self._ensure_staging_texture(w, h, int(desc.Format) or DXGI_FORMAT_B8G8R8A8_UNORM)
             ctx_vtbl = _com_vtbl(self._d3d_ctx)
@@ -480,7 +496,14 @@ class WgcCaptureBackend(CaptureBackend):
                 raw_buf = (ctypes.c_ubyte * total_bytes).from_address(int(mapped.pData))
                 view = np.frombuffer(raw_buf, dtype=np.uint8).reshape((h, pitch))
                 bgra = view[:, : w * 4].reshape((h, w, 4))
-                return np.ascontiguousarray(bgra[:, :, :3])
+                bgr = bgra[:, :, :3]
+                if expected_size is not None:
+                    exp_w, exp_h = int(expected_size[0]), int(expected_size[1])
+                    if exp_w > 0 and exp_h > 0 and (exp_w < w or exp_h < h):
+                        # Clamp oversized shrinking pool textures (e.g., 3840x2160 -> 2625x1470)
+                        # to the valid WGC ContentSize region to strip stale right/bottom padding.
+                        bgr = bgr[:exp_h, :exp_w]
+                return np.ascontiguousarray(bgr)
             finally:
                 unmap_fn(self._d3d_ctx, stg_ptr, 0)
         finally:
@@ -533,8 +556,22 @@ class WgcCaptureBackend(CaptureBackend):
                     self._mark_cooldown()
                     raise CaptureError(f"WGC session restart failed: {exc}") from exc
 
+            ext_w = max(0, info.extended_bounds[2] - info.extended_bounds[0])
+            ext_h = max(0, info.extended_bounds[3] - info.extended_bounds[1])
+            cur_geom = (info.client_width, info.client_height, ext_w, ext_h)
+            geom_changed = self._last_window_geom is not None and cur_geom != self._last_window_geom
+            self._last_window_geom = cur_geom
+
             expected_gen = self._generation
             cached = self._latest_bgr if self._latest_generation == expected_gen else None
+            if cached is not None:
+                ch, cw = cached.shape[:2]
+                if geom_changed or cw < info.client_width or ch < info.client_height:
+                    # Window resized (e.g. 2625x1470 <-> 3840x2160): drop stale cached texture
+                    # and wait for a fresh frame matching the new geometry.
+                    self._latest_bgr = None
+                    self._frame_event.clear()
+                    cached = None
 
         # Wait briefly outside lock so WinRT frame_arrived callback can acquire self._lock
         if cached is None:
@@ -546,12 +583,25 @@ class WgcCaptureBackend(CaptureBackend):
         with self._lock:
             if self._closed or self._item_closed or self._generation != expected_gen:
                 raise CaptureIneligibleError("WGC capture session invalidated or closed")
+            info_now = inspect_window(hwnd)
+            if info_now is None or not info_now.exists:
+                raise CaptureIneligibleError("Target window no longer exists")
+            if not info_now.uipi_accessible:
+                raise CaptureAccessDeniedError(info_now.uipi_error or UIPI_ELEVATION_MESSAGE)
+            if (
+                not info_now.visible
+                or info_now.minimized
+                or info_now.client_width <= 0
+                or info_now.client_height <= 0
+            ):
+                raise CaptureIneligibleError("Target window is hidden or minimized")
+
             bgr = self._latest_bgr if self._latest_generation == expected_gen else None
             if bgr is None:
                 self._mark_cooldown()
                 raise CaptureError("WGC timed out waiting for frame")
             self._frame_event.clear()
-            cropped = self._crop_to_client(bgr, info)
+            cropped = self._crop_to_client(bgr, info_now)
             h, w = cropped.shape[:2]
             pure = is_pure_color(cropped)
             return FramePacket(
@@ -559,8 +609,8 @@ class WgcCaptureBackend(CaptureBackend):
                 timestamp=time.time(),
                 width=w,
                 height=h,
-                dpi=info.dpi,
-                scaling=info.scaling,
+                dpi=info_now.dpi,
+                scaling=info_now.scaling,
                 backend=self.name,
                 generation=expected_gen,
                 is_pure_color=pure,
@@ -597,6 +647,8 @@ class WgcCaptureBackend(CaptureBackend):
         self._item = None
         self._pool_size = (0, 0)
         self._latest_bgr = None
+        self._latest_content_size = (0, 0)
+        self._last_window_geom = None
 
     def close(self) -> None:
         with self._lock:

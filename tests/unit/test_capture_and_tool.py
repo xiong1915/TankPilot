@@ -38,6 +38,7 @@ from tankpilot.capture import (
     is_pure_color,
     is_window_supported_mode,
     list_windows,
+    rebind_window_target,
 )
 from tankpilot.capture_tool import CAPTURE_CATEGORIES, CaptureService, CaptureWindow
 from tankpilot.core.logging_setup import setup_logging
@@ -647,3 +648,177 @@ def test_auto_discovery_rejects_assistant_and_minimized_game(monkeypatch: pytest
         assert find_game_window() is None
         candidates.append(game)
         assert find_game_window() == game
+
+
+# ---------------------------------------------------------------------------
+# 7. Cross-Resolution Resize & HWND Rebinding Tests (2625x1470 <-> 3840x2160)
+# ---------------------------------------------------------------------------
+
+
+def _resize_native_window_client(wnd: _NativeWin32Window, width: int, height: int) -> None:
+    wnd.width = width
+    wnd.height = height
+    style = 0x00CF0000
+    rect = wintypes.RECT(0, 0, width, height)
+    _user32.AdjustWindowRectEx(ctypes.byref(rect), style, False, 0)
+    win_w = rect.right - rect.left
+    win_h = rect.bottom - rect.top
+    # SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE = 0x0016
+    _user32.SetWindowPos(wintypes.HWND(wnd.hwnd), None, 0, 0, win_w, win_h, 0x0016)
+    _user32.InvalidateRect(wintypes.HWND(wnd.hwnd), None, True)
+    _user32.UpdateWindow(wintypes.HWND(wnd.hwnd))
+    wnd.pump_messages()
+    time.sleep(0.05)
+    wnd.pump_messages()
+
+
+def test_real_win32_resize_and_dedup_bypass_across_resolutions() -> None:
+    """Real Win32 window resize (320x180 -> 640x360 -> 320x180) must never drop post-resize frames."""
+    with _NativeWin32Window(title="TankPilot Resize Probe", width=320, height=180) as wnd:
+        with CaptureManager(backend_mode="auto", dedup_enabled=True, dedup_threshold=8) as mgr:
+            mgr.attach(wnd.hwnd)
+            wnd.pump_messages()
+            p1 = mgr.capture_frame()
+            assert p1 is not None
+            assert (p1.width, p1.height) == (320, 180)
+
+            _resize_native_window_client(wnd, 640, 360)
+            p2 = mgr.capture_frame()
+            assert p2 is not None
+            assert (p2.width, p2.height) == (640, 360)
+            assert p2.is_pure_color is False
+
+            _resize_native_window_client(wnd, 320, 180)
+            p3 = mgr.capture_frame()
+            assert p3 is not None
+            assert (p3.width, p3.height) == (320, 180)
+            assert p3.is_pure_color is False
+
+
+def test_real_win32_hwnd_rebind_on_window_recreation(qapp: object, tmp_path: Path) -> None:
+    """Destroying old HWND and creating a replacement window with same PID+title triggers seamless rebind."""
+    title = "TankPilot Rebind Probe"
+    mgr = CaptureManager(backend_mode="bitblt", dedup_enabled=True)
+    mon = ProcessMonitor()
+    service = CaptureService(output_dir=tmp_path / "rebind_captures")
+    ui_win = CaptureWindow(service=service, manager=mgr, auto_refresh_windows=False)
+    try:
+        wnd1 = _NativeWin32Window(title=title, width=320, height=180)
+        wnd1.__enter__()
+        old_hwnd = wnd1.hwnd
+        try:
+            mgr.attach(old_hwnd)
+            mon.attach(old_hwnd)
+            p1 = mgr.capture_frame()
+            assert p1 is not None
+            assert (p1.width, p1.height) == (320, 180)
+            ui_win._on_frame_ready(p1, mgr.stats)
+            assert "320x180" in ui_win.stat_res_val.text()
+        finally:
+            # Close old HWND (simulating fullscreen/borderless recreation)
+            wnd1.__exit__(None, None, None)
+
+        with _NativeWin32Window(title=title, width=640, height=360) as wnd2:
+            assert wnd2.hwnd != old_hwnd
+
+            rebound = rebind_window_target(
+                old_hwnd,
+                last_pid=mon.pid,
+                last_title=title,
+                last_process_name="python.exe",
+                exclude_hwnd=old_hwnd,
+            )
+            assert rebound is not None
+            assert rebound.hwnd == wnd2.hwnd
+
+            health = mon.check()
+            assert health.healthy is True
+            assert health.rebound is True
+            assert health.reason_code == "rebound"
+            assert health.previous_hwnd == old_hwnd
+            assert mon.hwnd == wnd2.hwnd
+
+            p2 = mgr.capture_frame()
+            assert p2 is not None
+            assert mgr.hwnd == wnd2.hwnd
+            assert mgr.stats.rebind_count == 1
+            assert (p2.width, p2.height) == (640, 360)
+
+            ui_win._on_frame_ready(p2, mgr.stats)
+            assert "640x360" in ui_win.stat_res_val.text()
+            assert ui_win._selected_window is not None
+            assert ui_win._selected_window.hwnd == wnd2.hwnd
+    finally:
+        ui_win.close()
+
+
+def test_cross_resolution_2625_to_4k_to_2625_replay_and_dedup(tmp_path: Path) -> None:
+    """Verify 2625x1470 -> 3840x2160 -> 2625x1470 resolution switching never drops boundary frames."""
+    from tankpilot.vision.scaler import ResolutionScaler
+
+    scaler = ResolutionScaler(allow_mock_scaled=False)
+    # Identical visual pattern scaled across real-game resolutions: dHash is identical (hamming=0),
+    # so resolution-aware dedup MUST still keep every frame where resolution changes!
+    base = _pattern_image(640, 360, offset=5)
+    f_lobby_a = cv2.resize(base, (2625, 1470), interpolation=cv2.INTER_LINEAR)
+    f_battle_4k = cv2.resize(base, (3840, 2160), interpolation=cv2.INTER_LINEAR)
+    f_lobby_b = cv2.resize(base, (2625, 1470), interpolation=cv2.INTER_LINEAR)
+    assert hamming_distance(compute_dhash(f_lobby_a), compute_dhash(f_battle_4k)) <= 2
+
+    service = CaptureService(output_dir=tmp_path / "cross_res_service")
+    for idx, (frame, dpi, scale) in enumerate(
+        (
+            (f_lobby_a, 168, 1.75),
+            (f_battle_4k, 168, 1.75),
+            (f_lobby_b, 168, 1.75),
+        )
+    ):
+        h, w = frame.shape[:2]
+        chk = scaler.check_resolution(w, h, dpi_percent=int(round(scale * 100)), source_mode="real")
+        assert chk.supported is True and chk.is_verified is True
+
+        pkt = FramePacket(
+            image=frame,
+            timestamp=time.time() + idx,
+            width=w,
+            height=h,
+            dpi=dpi,
+            scaling=scale,
+            backend="wgc",
+        )
+        res = service.save_frame(
+            pkt,
+            category="CUSTOM",
+            source_mode="real",
+            dedup_enabled=True,
+            dedup_threshold=8,
+        )
+        assert res.saved is True, f"Boundary frame {idx} ({w}x{h}) unexpectedly skipped: {res.skipped_reason}"
+
+    assert service.stats.saved_count == 3
+
+    # Also replay local 44+ real-game CUSTOM captures if present on this developer machine
+    import os
+
+    local_custom = Path(os.environ.get("LOCALAPPDATA", "")) / "TankPilot" / "data" / "captures" / "CUSTOM"
+    if local_custom.is_dir():
+        pngs = sorted(local_custom.glob("*.png"))
+        if len(pngs) >= 20:
+            resolutions: list[tuple[int, int]] = []
+            for p in pngs:
+                img = cv2.imdecode(np.frombuffer(p.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
+                assert img is not None
+                h, w = img.shape[:2]
+                chk = scaler.check_resolution(w, h, dpi_percent=175, source_mode="real")
+                assert chk.supported is True, f"Local real capture {p.name} ({w}x{h}) rejected: {chk.reason}"
+                resolutions.append((w, h))
+            assert (2625, 1470) in resolutions
+            assert (3840, 2160) in resolutions
+            # Verify transitions 2625x1470 -> 3840x2160 and 3840x2160 -> 2625x1470 both exist
+            transitions = [
+                (resolutions[i], resolutions[i + 1])
+                for i in range(len(resolutions) - 1)
+                if resolutions[i] != resolutions[i + 1]
+            ]
+            assert ((2625, 1470), (3840, 2160)) in transitions
+            assert ((3840, 2160), (2625, 1470)) in transitions

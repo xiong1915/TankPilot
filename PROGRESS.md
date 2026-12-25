@@ -69,3 +69,8 @@ ca7e4d3 已重建。最后一轮 111 项通过，唯一失败的归档审计修�
 已补采大厅。常规模式页与大厅采用独立的 OCR 条件。真实素材只留本机，真实挂机仍待完整场景验证。
 2026-12-24 用户手动常规对局。已采大厅→单人→常规→匹配→4K 战斗→失败结算，预览追加阶段识别。战斗尚需手动 WASD、左键。
 2026-12-24 交出给 Antigravity。main 功能检查点 8942bdf，交接前工作树干净。采集、构建与测试均已结束，无待回收子任务。共享文档以仓库版本为准。
+
+## 2026-12-25 Antigravity 接管推进
+- **模块 1（跨分辨率 2625×1470 ↔ 3840×2160 窗口与采集重绑）**：**已完成**（`真实环境测试通过` Win32 动态尺寸切换与句柄重建重绑 + 本地 44 帧实机 CUSTOM 素材离线回放；`模拟环境测试通过` 视觉/引擎/E2E 回归；`外部条件阻塞` 实机 `dftk_game.exe` 未启动在线实切）。
+  - 变更范围：`tankpilot/vision/scaler.py`（纳入 2625×1470 与 175% DPI 实测矩阵）、`tankpilot/capture/window_finder.py`（`rebind_window_target` + 助手窗口/通用宿主防误绑）、`tankpilot/capture/wgc_backend.py`（`ContentSize` 截断/裁剪防护 + 几何变更丢弃过期帧）、`tankpilot/capture/manager.py`（自动句柄重绑 + `rebind_count` + 跨分辨率 dHash 去重豁免）、`tankpilot/capture/process_monitor.py`（同进程重建窗口透明重绑）、`tankpilot/capture_tool/service.py` & `window.py`（跨分辨率首帧不跳过 + 实时分辨率/句柄同步）、`tankpilot/engine/runner.py`（同步重绑句柄至 `InputController`/`CaptureManager`/`ProcessMonitor`）。
+  - 验证结果：67/67 passed（详情见 `TEST_REPORT.md`）。保持 `assets/templates/real/` 非就绪状态，未改动 `MODE_SELECT` 消耗手动确认约束。
