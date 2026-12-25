@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from tankpilot.core.logging_setup import LogRecordSnapshot
 from tankpilot.ui.viewmodels import TankPilotController
-from tankpilot.ui.widgets.common import Card
+from tankpilot.ui.widgets import Card
 
 _LEVEL_RANK: dict[str, int] = {
     "DEBUG": 10,
@@ -33,7 +33,7 @@ _LEVEL_RANK: dict[str, int] = {
 
 
 class LogsPage(QWidget):
-    """实时日志页：展示已脱敏的实时运行日志、支持级别/关键词过滤与诊断包导出。"""
+    """实时日志页：展示已脱敏的实时运行日志、支持级别/关键词过滤与脱敏诊断包导出。"""
 
     def __init__(
         self,
@@ -54,7 +54,10 @@ class LogsPage(QWidget):
         root.setContentsMargins(2, 2, 2, 6)
         root.setSpacing(12)
 
-        controls_card = Card("日志过滤与诊断导出", "所有日志在写入与展示前均经过脱敏处理，严禁包含明文激活码或私钥")
+        controls_card = Card(
+            "日志筛选与一键排查导出",
+            "所有日志均已自动隐藏激活码与私钥；遇到异常时可导出「脱敏诊断包」到本地，方便反馈排查（绝不自动上传）",
+        )
         row = QHBoxLayout()
         row.setSpacing(8)
 
@@ -68,24 +71,36 @@ class LogsPage(QWidget):
         row.addWidget(self.level_combo)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("按关键词过滤日志（支持 logger 名或内容）...")
+        self.search_edit.setPlaceholderText("按关键词过滤日志（如报错信息或模块名）...")
         self.search_edit.textChanged.connect(self._render_filtered_logs)
         row.addWidget(self.search_edit, 1)
 
         self.clear_btn = QPushButton("清空显示")
-        self.clear_btn.setToolTip("仅清空当前视图显示缓冲，不删除磁盘日志文件")
+        self.clear_btn.setToolTip("仅清空当前屏幕视图，不会删除本地日志文件")
         self.clear_btn.clicked.connect(self._on_clear_display)
         row.addWidget(self.clear_btn)
 
         self.open_dir_btn = QPushButton("打开日志目录")
+        self.open_dir_btn.setToolTip("在文件管理器中打开本地日志存放文件夹")
         self.open_dir_btn.clicked.connect(self._on_open_log_dir)
         row.addWidget(self.open_dir_btn)
 
         self.export_zip_btn = QPushButton("导出脱敏诊断包 (ZIP)")
         self.export_zip_btn.setObjectName("PrimaryButton")
+        self.export_zip_btn.setToolTip(
+            "将近期已脱敏日志、错误记录与本地异常截图打包为一个本地 ZIP 文件，便于排查问题（不含明文激活码/密钥）"
+        )
         self.export_zip_btn.clicked.connect(self._on_export_diagnostics_zip)
         row.addWidget(self.export_zip_btn)
         controls_card.body_layout().addLayout(row)
+
+        self.diag_hint_label = QLabel(
+            "「导出脱敏诊断包」会把近期运行日志、异常摘要和诊断截图打包为本地 ZIP 压缩包，"
+            "已自动隐藏激活码等敏感信息，仅保存在您指定的位置。"
+        )
+        self.diag_hint_label.setObjectName("SubtleLabel")
+        self.diag_hint_label.setWordWrap(True)
+        controls_card.body_layout().addWidget(self.diag_hint_label)
 
         self.log_path_label = QLabel("")
         self.log_path_label.setObjectName("MonoLabel")
@@ -93,7 +108,7 @@ class LogsPage(QWidget):
         controls_card.body_layout().addWidget(self.log_path_label)
         root.addWidget(controls_card)
 
-        viewer_card = Card("实时日志流", "实时接收引擎、视觉识别与授权校验事件")
+        viewer_card = Card("实时日志流", "实时接收引擎状态、画面识别与授权校验事件")
         self.log_viewer = QPlainTextEdit()
         self.log_viewer.setObjectName("LiveLogViewer")
         self.log_viewer.setReadOnly(True)

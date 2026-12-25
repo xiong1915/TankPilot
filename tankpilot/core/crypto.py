@@ -259,21 +259,93 @@ class PublicKeyBundle:
     terms_public_key_b64: str
 
 
+def _find_bundled_prod_public_keys_file() -> Path | None:
+    """Locate bundled public-only production keys JSON (never loads dev or private keys)."""
+    bundle_root = get_bundle_root()
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(meipass) / "assets" / "public_keys_prod.json")
+        candidates.append(
+            Path(sys.executable).resolve().parent / "assets" / "public_keys_prod.json"
+        )
+    candidates.append(bundle_root / "assets" / "public_keys_prod.json")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def resolve_runtime_env(env: str | None = None) -> str:
+    """Resolve active runtime environment ('prod' or 'dev').
+
+    Explicit `env` argument and `TANKPILOT_ENV` env var always take precedence.
+    Frozen builds bundled with `assets/public_keys_prod.json` default to 'prod';
+    source checkouts and dev builds default to 'dev'.
+    """
+    explicit = (env if env is not None else os.environ.get("TANKPILOT_ENV", "")).strip().lower()
+    if explicit:
+        return explicit
+    if getattr(sys, "frozen", False) and _find_bundled_prod_public_keys_file() is not None:
+        return "prod"
+    return "dev"
+
+
+def get_default_server_url(env: str | None = None) -> str:
+    """Return default API base URL for current runtime environment."""
+    from_env = os.environ.get("TANKPILOT_API_BASE_URL", "").strip()
+    if from_env:
+        return from_env
+    if resolve_runtime_env(env) == "prod":
+        prod_file = _find_bundled_prod_public_keys_file()
+        if prod_file is not None:
+            try:
+                data = json.loads(prod_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and str(data.get("env", "")).strip().lower() == "prod":
+                    url = str(data.get("default_server_url", "")).strip()
+                    if url.startswith("https://"):
+                        return url
+            except Exception:
+                pass
+    return "http://127.0.0.1:8787"
+
+
 def load_public_keys(
     env: str | None = None,
     dev_keys_file: Path | None = None,
 ) -> PublicKeyBundle:
-    """Load public verification keys from env vars or dev JSON fallbacks.
+    """Load public verification keys from env vars or bundled public-only JSON files.
 
     Never embeds or loads private keys in client core.
     In `prod` mode, dev keys fallback is strictly disabled.
     """
-    resolved_env = (env or os.environ.get("TANKPILOT_ENV", "dev")).strip().lower() or "dev"
+    resolved_env = resolve_runtime_env(env)
     lic_key = os.environ.get("TANKPILOT_LICENSE_PUBLIC_KEY_B64", "").strip()
     upd_key = os.environ.get("TANKPILOT_UPDATE_PUBLIC_KEY_B64", "").strip()
     trm_key = os.environ.get("TANKPILOT_TERMS_PUBLIC_KEY_B64", "").strip()
 
-    if resolved_env != "prod" and (not lic_key or not upd_key or not trm_key):
+    if resolved_env == "prod" and (not lic_key or not upd_key or not trm_key):
+        prod_file = _find_bundled_prod_public_keys_file()
+        if prod_file is not None:
+            data = json.loads(prod_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and str(data.get("env", "")).strip().lower() == "prod":
+                lic_key = lic_key or str(
+                    data.get("TANKPILOT_LICENSE_PUBLIC_KEY_B64")
+                    or data.get("license_public_key_b64")
+                    or ""
+                ).strip()
+                upd_key = upd_key or str(
+                    data.get("TANKPILOT_UPDATE_PUBLIC_KEY_B64")
+                    or data.get("update_public_key_b64")
+                    or ""
+                ).strip()
+                trm_key = trm_key or str(
+                    data.get("TANKPILOT_TERMS_PUBLIC_KEY_B64")
+                    or data.get("terms_public_key_b64")
+                    or ""
+                ).strip()
+    elif resolved_env != "prod" and (not lic_key or not upd_key or not trm_key):
         if dev_keys_file is not None:
             candidates = [dev_keys_file]
         else:
@@ -348,9 +420,11 @@ __all__ = [
     "encode_activation_code_from_bytes",
     "generate_activation_code",
     "generate_ed25519_keypair",
+    "get_default_server_url",
     "hmac_sha256_hex",
     "is_valid_activation_code",
     "load_public_keys",
+    "resolve_runtime_env",
     "private_key_from_pkcs8_b64",
     "private_key_to_pkcs8_b64",
     "private_key_to_pkcs8_b64u",

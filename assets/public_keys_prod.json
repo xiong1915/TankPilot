@@ -1,0 +1,7 @@
+{
+  "env": "prod",
+  "default_server_url": "https://admin.tike1099.cc.cd",
+  "license_public_key_b64": "1_ghJCZiJWeC_rNF5uNkeYXtzq4ZlR7G2jlvfQ_f-FE",
+  "update_public_key_b64": "jobGWSOAXr2hCy2r1t814G9Y4moyXIYjIQrzynfxQsY",
+  "terms_public_key_b64": "WckzQn9on8_76cnkHAhXP3_zA35OPOc2WV57M1uRJTw"
+}

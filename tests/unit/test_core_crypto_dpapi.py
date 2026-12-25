@@ -173,6 +173,31 @@ def test_load_public_keys_dev_and_prod_isolation(
     with pytest.raises(ValueError, match="Missing required production public key"):
         load_public_keys(env="prod")
 
+    # When assets/public_keys_prod.json IS bundled, frozen build defaults to prod and HTTPS URL
+    prod_pub_pairs = [generate_ed25519_keypair() for _ in range(3)]
+    prod_pub_b64 = [public_key_to_b64u(pub) for _, pub in prod_pub_pairs]
+    (assets_dir / "public_keys_prod.json").write_text(
+        json.dumps(
+            {
+                "env": "prod",
+                "default_server_url": "https://admin.tike1099.cc.cd",
+                "license_public_key_b64": prod_pub_b64[0],
+                "update_public_key_b64": prod_pub_b64[1],
+                "terms_public_key_b64": prod_pub_b64[2],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("TANKPILOT_ENV", raising=False)
+    monkeypatch.delenv("TANKPILOT_API_BASE_URL", raising=False)
+    assert crypto_mod.resolve_runtime_env() == "prod"
+    assert crypto_mod.get_default_server_url() == "https://admin.tike1099.cc.cd"
+    frozen_prod_bundle = load_public_keys()
+    assert frozen_prod_bundle.env == "prod"
+    assert frozen_prod_bundle.license_public_key_b64 == prod_pub_b64[0]
+    assert frozen_prod_bundle.update_public_key_b64 == prod_pub_b64[1]
+    assert frozen_prod_bundle.terms_public_key_b64 == prod_pub_b64[2]
+
     # Verify interoperability with generated .dev_keys/dev_keys.json if present
     dev_keys_bundle = Path(__file__).resolve().parents[2] / ".dev_keys" / "dev_keys.json"
     if dev_keys_bundle.exists():

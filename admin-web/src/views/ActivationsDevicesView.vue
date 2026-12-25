@@ -125,7 +125,7 @@ onMounted(async () => {
       <div v-if="activationsError" class="alert alert-danger" style="margin-bottom: 12px">{{ activationsError }}</div>
       <div v-if="activationsLoading" class="empty-state">加载中...</div>
       <div v-else-if="activations.length === 0" class="empty-state">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -139,16 +139,16 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="act in activations" :key="act.id">
-              <td class="tabular-nums">{{ formatDateTime(act.created_at) }}</td>
-              <td>
+              <td data-label="时间" class="tabular-nums">{{ formatDateTime(act.created_at) }}</td>
+              <td data-label="动作类型">
                 <span class="badge badge-accent">
                   {{ ACTIVATION_ACTION_LABELS[act.action] || act.action }}
                 </span>
               </td>
-              <td class="mono">{{ act.license_id.slice(0, 12) }}...</td>
-              <td class="mono">{{ act.device_id.slice(0, 12) }}...</td>
-              <td class="tabular-nums">{{ act.app_version || '—' }}</td>
-              <td class="mono" style="color: var(--text-muted)">{{ act.ip_hash.slice(0, 12) }}...</td>
+              <td data-label="授权 ID" class="mono">{{ act.license_id.slice(0, 12) }}...</td>
+              <td data-label="设备 ID" class="mono">{{ act.device_id.slice(0, 12) }}...</td>
+              <td data-label="客户端版本" class="tabular-nums">{{ act.app_version || '—' }}</td>
+              <td data-label="IP 摘要" class="mono" style="color: var(--text-muted)">{{ act.ip_hash.slice(0, 12) }}...</td>
             </tr>
           </tbody>
         </table>
@@ -194,7 +194,7 @@ onMounted(async () => {
       <div v-if="devicesError" class="alert alert-danger" style="margin-bottom: 12px">{{ devicesError }}</div>
       <div v-if="devicesLoading" class="empty-state">加载中...</div>
       <div v-else-if="devices.length === 0" class="empty-state">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -208,16 +208,16 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="dev in devices" :key="dev.id">
-              <td>{{ dev.device_label || '未标注设备' }}</td>
-              <td class="mono">{{ dev.id.slice(0, 12) }}...</td>
-              <td>
+              <td data-label="设备标签">{{ dev.device_label || '未标注设备' }}</td>
+              <td data-label="设备 ID" class="mono">{{ dev.id.slice(0, 12) }}...</td>
+              <td data-label="状态">
                 <span :class="dev.status === 'active' ? 'badge badge-success' : 'badge badge-danger'">
                   {{ dev.status === 'active' ? '正常' : '已撤销' }}
                 </span>
               </td>
-              <td class="tabular-nums">{{ formatDateTime(dev.first_seen_at) }}</td>
-              <td class="tabular-nums">{{ formatDateTime(dev.last_seen_at) }}</td>
-              <td>
+              <td data-label="首次上线" class="tabular-nums">{{ formatDateTime(dev.first_seen_at) }}</td>
+              <td data-label="最近活跃" class="tabular-nums">{{ formatDateTime(dev.last_seen_at) }}</td>
+              <td data-label="操作" class="cell-actions">
                 <button
                   v-if="dev.status === 'active'"
                   type="button"

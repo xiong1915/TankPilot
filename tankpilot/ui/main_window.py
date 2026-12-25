@@ -75,6 +75,27 @@ _STATE_LABELS: dict[str, tuple[str, str]] = {
 }
 
 
+_PRIMARY_NAV_ITEMS: tuple[tuple[int, str], ...] = (
+    (0, "开始挂机"),
+    (1, "任务配置"),
+    (3, "数据统计"),
+)
+
+_SECONDARY_NAV_ITEMS: tuple[tuple[int, str], ...] = (
+    (2, "运行详情"),
+    (4, "实时日志"),
+    (5, "授权管理"),
+    (6, "软件设置"),
+    (7, "关于与更新"),
+)
+
+_SECONDARY_INDICES: frozenset[int] = frozenset(idx for idx, _ in _SECONDARY_NAV_ITEMS)
+
+_SHORTCUT_HELP_TEXT = (
+    "Ctrl+1..8 切换页面 · Ctrl+Shift+S 启动/暂停 · Ctrl+Shift+X 紧急停止 · Ctrl+T 切换主题"
+)
+
+
 class _PlaceholderPage(QWidget):
     """Graceful placeholder mounted ONLY when tankpilot.ui.pages.<Class> is absent."""
 
@@ -100,7 +121,7 @@ class _PlaceholderPage(QWidget):
 
 
 class MainWindow(QMainWindow):
-    """Primary TankPilot desktop window with 8-page sidebar, top bar, shortcuts, and tray alerts."""
+    """Primary TankPilot desktop window with grouped sidebar, top bar, shortcuts, and tray alerts."""
 
     def __init__(
         self,
@@ -111,6 +132,9 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         self.controller = controller
         self._nav_buttons: list[QPushButton] = []
+        self.primary_nav_buttons: list[QPushButton] = []
+        self.secondary_nav_buttons: list[QPushButton] = []
+        self._more_expanded: bool = False
         self._pages: dict[str, QWidget] = {}
         self._shortcuts: list[QShortcut] = []
         self._tray_icon: QSystemTrayIcon | None = None
@@ -158,27 +182,101 @@ class MainWindow(QMainWindow):
         brand_sub = QLabel(f"v{__version__} · 本地视觉助手")
         brand_sub.setObjectName("AppBrandSubtitle")
         side_layout.addWidget(brand_sub)
-        side_layout.addSpacing(12)
+        side_layout.addSpacing(10)
 
-        for idx, spec in enumerate(PAGE_SPECS):
-            btn = QPushButton(f"{spec.title}")
-            btn.setObjectName("NavButton")
+        # Pre-allocate 8 slots indexed by PAGE_SPECS
+        nav_by_index: dict[int, QPushButton] = {}
+
+        # Primary high-frequency section (always visible)
+        for idx, nav_label in _PRIMARY_NAV_ITEMS:
+            spec = PAGE_SPECS[idx]
+            btn = QPushButton(nav_label)
+            btn.setObjectName("PrimaryNavButton")
+            btn.setCheckable(True)
+            btn.setChecked(False)
             btn.setProperty("active", "false")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setToolTip(f"{spec.description} (Ctrl+{idx + 1})")
             btn.clicked.connect(lambda _checked=False, i=idx: self.select_page(i))
             side_layout.addWidget(btn)
-            self._nav_buttons.append(btn)
+            self.primary_nav_buttons.append(btn)
+            nav_by_index[idx] = btn
+
+        divider = QFrame()
+        divider.setObjectName("SidebarDivider")
+        side_layout.addWidget(divider)
+
+        # Collapsible secondary section header
+        more_header_row = QHBoxLayout()
+        more_header_row.setContentsMargins(0, 0, 0, 0)
+        more_header_row.setSpacing(4)
+
+        self.more_toggle_btn = QPushButton("＋ 更多与系统")
+        self.more_toggle_btn.setObjectName("MoreToggleButton")
+        self.more_toggle_btn.setCheckable(True)
+        self.more_toggle_btn.setChecked(False)
+        self.more_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more_toggle_btn.setToolTip("展开或收起运行详情、日志、授权、设置与更新入口")
+        self.more_toggle_btn.clicked.connect(lambda: self.set_more_expanded(not self._more_expanded))
+        more_header_row.addWidget(self.more_toggle_btn, 1)
+
+        self.more_badge = StatusBadge("需激活", "warning")
+        self.more_badge.setToolTip("设备尚未激活授权，展开后可进入「授权管理」")
+        more_header_row.addWidget(self.more_badge)
+        side_layout.addLayout(more_header_row)
+
+        self.more_container = QWidget(sidebar)
+        more_layout = QVBoxLayout(self.more_container)
+        more_layout.setContentsMargins(0, 2, 0, 2)
+        more_layout.setSpacing(3)
+
+        for idx, nav_label in _SECONDARY_NAV_ITEMS:
+            spec = PAGE_SPECS[idx]
+            btn = QPushButton(nav_label)
+            btn.setObjectName("NavSubButton")
+            btn.setCheckable(True)
+            btn.setChecked(False)
+            btn.setProperty("active", "false")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setToolTip(f"{spec.description} (Ctrl+{idx + 1})")
+            btn.clicked.connect(lambda _checked=False, i=idx: self.select_page(i))
+            more_layout.addWidget(btn)
+            self.secondary_nav_buttons.append(btn)
+            nav_by_index[idx] = btn
 
         self.capture_window = None
         self.capture_btn = QPushButton("素材采集")
+        self.capture_btn.setObjectName("NavSubButton")
+        self.capture_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.capture_btn.setToolTip("打开独立画面采集工具，用于采集真实游戏截图模板")
         self.capture_btn.clicked.connect(self.open_capture)
-        side_layout.addWidget(self.capture_btn)
+        more_layout.addWidget(self.capture_btn)
+
+        self.more_container.setVisible(False)
+        side_layout.addWidget(self.more_container)
+
+        self._nav_buttons = [nav_by_index[i] for i in range(len(PAGE_SPECS))]
         side_layout.addStretch(1)
 
-        # Sidebar footer shortcut hint
-        hint_lbl = QLabel("快捷键\nCtrl+1..8 切换页面\nCtrl+Shift+S 启动/暂停\nCtrl+Shift+X 紧急停止\nCtrl+T 切换主题")
+        # Compact single-line sidebar footer + '?' shortcut button
+        footer_row = QHBoxLayout()
+        footer_row.setContentsMargins(2, 4, 2, 0)
+        footer_row.setSpacing(6)
+
+        hint_lbl = QLabel("快捷键: Ctrl+1..8")
         hint_lbl.setObjectName("SubtleLabel")
-        side_layout.addWidget(hint_lbl)
+        hint_lbl.setToolTip(_SHORTCUT_HELP_TEXT)
+        footer_row.addWidget(hint_lbl, 1)
+
+        self.shortcut_help_btn = QPushButton("?")
+        self.shortcut_help_btn.setObjectName("GhostButton")
+        self.shortcut_help_btn.setFixedSize(26, 24)
+        self.shortcut_help_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.shortcut_help_btn.setToolTip(_SHORTCUT_HELP_TEXT)
+        self.shortcut_help_btn.clicked.connect(self._on_shortcut_help_clicked)
+        footer_row.addWidget(self.shortcut_help_btn)
+
+        side_layout.addLayout(footer_row)
         outer.addWidget(sidebar)
 
         # Right content area
@@ -209,6 +307,9 @@ class MainWindow(QMainWindow):
         top_layout.addWidget(self.source_badge)
 
         self.license_badge = StatusBadge("授权检查中", "neutral")
+        self.license_badge.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.license_badge.setToolTip("点击前往「授权管理」查看或激活设备")
+        self.license_badge.mousePressEvent = lambda _ev: self.select_page(5)
         top_layout.addWidget(self.license_badge)
 
         self.engine_badge = StatusBadge("空闲", "neutral")
@@ -219,9 +320,9 @@ class MainWindow(QMainWindow):
         self.theme_toggle_btn.clicked.connect(self.controller.toggle_theme)
         top_layout.addWidget(self.theme_toggle_btn)
 
-        self.emergency_stop_btn = QPushButton("紧急停止 (Ctrl+Shift+X)")
+        self.emergency_stop_btn = QPushButton("紧急停止")
         self.emergency_stop_btn.setObjectName("DangerButton")
-        self.emergency_stop_btn.setToolTip("立即中断所有待执行操作并释放输入控制状态")
+        self.emergency_stop_btn.setToolTip("立即中断所有待执行操作并释放输入控制状态 (Ctrl+Shift+X)")
         self.emergency_stop_btn.clicked.connect(self._on_emergency_stop_clicked)
         top_layout.addWidget(self.emergency_stop_btn)
 
@@ -266,6 +367,14 @@ class MainWindow(QMainWindow):
             self._pages[spec.key] = widget
             self.page_stack.addWidget(widget)
 
+            if spec.key == "dashboard":
+                nav_sig = getattr(widget, "navigate_requested", None)
+                if nav_sig is not None:
+                    nav_sig.connect(self.select_page_by_key)
+                cap_sig = getattr(widget, "open_capture_requested", None)
+                if cap_sig is not None:
+                    cap_sig.connect(self.open_capture)
+
     def _setup_shortcuts(self) -> None:
         for idx in range(len(PAGE_SPECS)):
             sc = QShortcut(QKeySequence(f"Ctrl+{idx + 1}"), self)
@@ -308,15 +417,37 @@ class MainWindow(QMainWindow):
         self.controller.run_finished.connect(self._on_run_finished)
         self.controller.quit_requested.connect(self._on_quit_requested)
 
+    def set_more_expanded(self, expanded: bool) -> None:
+        target = bool(expanded)
+        self._more_expanded = target
+        self.more_container.setVisible(target)
+        arrow = "－" if target else "＋"
+        self.more_toggle_btn.setText(f"{arrow} 更多与系统")
+        self.more_toggle_btn.setChecked(target)
+
+    def is_more_expanded(self) -> bool:
+        return self._more_expanded
+
+    def select_page_by_key(self, key: str) -> None:
+        cleaned = str(key or "").strip()
+        for idx, spec in enumerate(PAGE_SPECS):
+            if spec.key == cleaned:
+                self.select_page(idx)
+                return
+
     def select_page(self, index: int) -> None:
         if index < 0 or index >= len(PAGE_SPECS):
             return
+        if index in _SECONDARY_INDICES:
+            self.set_more_expanded(True)
         self.page_stack.setCurrentIndex(index)
         spec = PAGE_SPECS[index]
         self.page_title_label.setText(spec.title)
         self.page_subtitle_label.setText(spec.description)
         for i, btn in enumerate(self._nav_buttons):
-            active = "true" if i == index else "false"
+            is_active = i == index
+            btn.setChecked(is_active)
+            active = "true" if is_active else "false"
             if btn.property("active") != active:
                 btn.setProperty("active", active)
                 style = btn.style()
@@ -357,11 +488,19 @@ class MainWindow(QMainWindow):
                 self.license_badge.set_status("离线宽限中", "warning")
             else:
                 self.license_badge.set_status("已授权", "success")
+            self.more_badge.setVisible(False)
         elif code == "UNLICENSED":
             self.license_badge.set_status("未激活", "danger")
+            self.more_badge.set_status("需激活", "warning")
+            self.more_badge.setVisible(True)
         else:
             self.license_badge.set_status(f"授权受限 ({code})", "danger")
+            self.more_badge.set_status("需激活", "danger")
+            self.more_badge.setVisible(True)
         self.license_badge.setToolTip(msg)
+
+    def _on_shortcut_help_clicked(self) -> None:
+        self.toast_banner.show_toast(f"常用快捷键：{_SHORTCUT_HELP_TEXT}", "info")
 
     def _on_state_changed(self, snapshot: object) -> None:
         if not isinstance(snapshot, RunnerStatusSnapshot):

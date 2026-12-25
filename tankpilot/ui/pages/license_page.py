@@ -1,4 +1,4 @@
-"""License Management page: credential status, DPAPI device binding, activation & heartbeat."""
+"""License Management page: action-first activation/refresh + collapsible technical details."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from tankpilot.ui.viewmodels import TankPilotController
-from tankpilot.ui.widgets.common import Card, StatusBadge
+from tankpilot.ui.widgets import Card, CollapsibleSection, StatusBadge
 
 
 def _format_grace_countdown(grace_iso: str | None) -> str:
@@ -42,7 +42,7 @@ def _format_grace_countdown(grace_iso: str | None) -> str:
 
 
 class LicensePage(QWidget):
-    """授权管理页：展示当前授权状态、DPAPI 设备绑定摘要与在线激活/心跳刷新。"""
+    """授权管理页：激活操作与核心状态前置，设备绑定与安全技术详情折叠收纳。"""
 
     def __init__(
         self,
@@ -52,6 +52,7 @@ class LicensePage(QWidget):
         super().__init__(parent)
         self.controller = controller
         self.setObjectName("LicensePage")
+        self._submitting_op: str | None = None
 
         self._build_ui()
         self._connect_signals()
@@ -72,74 +73,12 @@ class LicensePage(QWidget):
         root.setSpacing(14)
         scroll.setWidget(container)
 
-        # 1. Current License Card
-        lic_card = Card("当前授权状态", "授权凭证通过 Ed25519 本地验签并受 DPAPI 时钟防回拨保护")
-        if lic_card.header_layout is not None:
+        # 1. Action-First Card: Activation & Status Refresh
+        act_card = Card("激活与在线刷新", "输入激活码完成设备授权；激活码仅通过 HTTPS + PoP 签名提交，绝不写入本地日志")
+        if act_card.header_layout is not None:
             self.status_badge = StatusBadge("未激活", "danger")
-            lic_card.header_layout.addWidget(self.status_badge)
+            act_card.header_layout.addWidget(self.status_badge)
 
-        lic_form = QFormLayout()
-        lic_form.setSpacing(8)
-        self.license_type_label = QLabel("暂无数据")
-        self.license_id_label = QLabel("暂无数据")
-        self.issued_at_label = QLabel("暂无数据")
-        self.expires_at_label = QLabel("暂无数据")
-        self.grace_label = QLabel("暂无数据")
-        self.last_check_label = QLabel("暂无数据")
-        self.version_label = QLabel("暂无数据")
-        self.status_msg_label = QLabel("")
-        self.status_msg_label.setWordWrap(True)
-
-        for lbl in (
-            self.license_type_label,
-            self.license_id_label,
-            self.issued_at_label,
-            self.expires_at_label,
-            self.grace_label,
-            self.last_check_label,
-            self.version_label,
-        ):
-            lbl.setObjectName("MonoLabel")
-
-        lic_form.addRow("授权类型:", self.license_type_label)
-        lic_form.addRow("授权 ID:", self.license_id_label)
-        lic_form.addRow("签发时间:", self.issued_at_label)
-        lic_form.addRow("到期时间:", self.expires_at_label)
-        lic_form.addRow("离线宽限截止:", self.grace_label)
-        lic_form.addRow("最近校验时间:", self.last_check_label)
-        lic_form.addRow("凭证版本号:", self.version_label)
-        lic_form.addRow("状态说明:", self.status_msg_label)
-        lic_card.body_layout().addLayout(lic_form)
-        root.addWidget(lic_card)
-
-        # 2. Device Binding Summary Card
-        dev_card = Card("设备绑定摘要", "仅采集不可逆哈希与非敏感硬件架构，不读取或上传硬盘/主板/BIOS 原始序列号")
-        dev_form = QFormLayout()
-        dev_form.setSpacing(8)
-        self.device_id_label = QLabel("-")
-        self.pubkey_hash_label = QLabel("-")
-        self.fp_hash_label = QLabel("-")
-        self.device_label_lbl = QLabel("-")
-        self.dpapi_status_label = QLabel("-")
-        for lbl in (
-            self.device_id_label,
-            self.pubkey_hash_label,
-            self.fp_hash_label,
-            self.device_label_lbl,
-            self.dpapi_status_label,
-        ):
-            lbl.setObjectName("MonoLabel")
-
-        dev_form.addRow("Device ID:", self.device_id_label)
-        dev_form.addRow("设备公钥 SHA-256:", self.pubkey_hash_label)
-        dev_form.addRow("设备指纹摘要:", self.fp_hash_label)
-        dev_form.addRow("设备标签:", self.device_label_lbl)
-        dev_form.addRow("DPAPI 保护状态:", self.dpapi_status_label)
-        dev_card.body_layout().addLayout(dev_form)
-        root.addWidget(dev_card)
-
-        # 3. Activation & Heartbeat Card
-        act_card = Card("激活与在线刷新", "输入激活码完成绑定；激活码仅通过 HTTPS + PoP 签名提交，绝不写入本地日志")
         code_row = QHBoxLayout()
         code_row.setSpacing(8)
         self.code_edit = QLineEdit()
@@ -159,12 +98,12 @@ class LicensePage(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
-        self.activate_btn = QPushButton("激活当前设备")
+        self.activate_btn = QPushButton("激活")
         self.activate_btn.setObjectName("PrimaryButton")
         self.activate_btn.clicked.connect(self._on_activate_clicked)
         btn_row.addWidget(self.activate_btn)
 
-        self.refresh_btn = QPushButton("刷新授权状态 (Heartbeat)")
+        self.refresh_btn = QPushButton("刷新状态 / 立即心跳")
         self.refresh_btn.clicked.connect(self._on_refresh_clicked)
         btn_row.addWidget(self.refresh_btn)
 
@@ -175,7 +114,77 @@ class LicensePage(QWidget):
         self.op_status_label.setObjectName("MutedLabel")
         self.op_status_label.setWordWrap(True)
         act_card.body_layout().addWidget(self.op_status_label)
-        root.addWidget(act_card, 1)
+        root.addWidget(act_card)
+
+        # 2. Core License Summary Card (Always visible at top)
+        lic_card = Card("当前授权摘要", "展示授权状态、类型、有效期与离线宽限时间")
+        lic_form = QFormLayout()
+        lic_form.setSpacing(8)
+        self.license_type_label = QLabel("暂无数据")
+        self.expires_at_label = QLabel("暂无数据")
+        self.grace_label = QLabel("暂无数据")
+        self.status_msg_label = QLabel("")
+        self.status_msg_label.setWordWrap(True)
+
+        for lbl in (
+            self.license_type_label,
+            self.expires_at_label,
+            self.grace_label,
+        ):
+            lbl.setObjectName("MonoLabel")
+
+        lic_form.addRow("授权类型:", self.license_type_label)
+        lic_form.addRow("到期时间:", self.expires_at_label)
+        lic_form.addRow("离线宽限:", self.grace_label)
+        lic_form.addRow("状态说明:", self.status_msg_label)
+        lic_card.body_layout().addLayout(lic_form)
+        root.addWidget(lic_card)
+
+        # 3. Collapsible Technical Details (Default collapsed)
+        self.tech_section = CollapsibleSection(
+            "设备绑定与安全技术详情",
+            "本地设备标识、凭证版本号、公钥摘要与 DPAPI 保护状态（不读取硬盘/主板/BIOS 原始序列号）",
+            expanded=False,
+        )
+        tech_form = QFormLayout()
+        tech_form.setSpacing(8)
+
+        self.license_id_label = QLabel("暂无数据")
+        self.issued_at_label = QLabel("暂无数据")
+        self.last_check_label = QLabel("暂无数据")
+        self.version_label = QLabel("暂无数据")
+        self.device_id_label = QLabel("-")
+        self.pubkey_hash_label = QLabel("-")
+        self.fp_hash_label = QLabel("-")
+        self.device_label_lbl = QLabel("-")
+        self.dpapi_status_label = QLabel("-")
+
+        for lbl in (
+            self.license_id_label,
+            self.issued_at_label,
+            self.last_check_label,
+            self.version_label,
+            self.device_id_label,
+            self.pubkey_hash_label,
+            self.fp_hash_label,
+            self.device_label_lbl,
+            self.dpapi_status_label,
+        ):
+            lbl.setObjectName("MonoLabel")
+
+        tech_form.addRow("授权 ID:", self.license_id_label)
+        tech_form.addRow("签发时间:", self.issued_at_label)
+        tech_form.addRow("最近校验时间:", self.last_check_label)
+        tech_form.addRow("凭证版本号:", self.version_label)
+        tech_form.addRow("Device ID:", self.device_id_label)
+        tech_form.addRow("设备公钥 SHA-256:", self.pubkey_hash_label)
+        tech_form.addRow("设备指纹摘要:", self.fp_hash_label)
+        tech_form.addRow("设备标签:", self.device_label_lbl)
+        tech_form.addRow("DPAPI 保护状态:", self.dpapi_status_label)
+
+        self.tech_section.body_layout().addLayout(tech_form)
+        root.addWidget(self.tech_section)
+        root.addStretch(1)
 
     def _connect_signals(self) -> None:
         self.controller.license_changed.connect(self._on_license_changed)
@@ -224,7 +233,6 @@ class LicensePage(QWidget):
             )
             self.version_label.setText(f"v{cache.license_version}")
         elif valid:
-            # e.g. TestBypassGate in unit tests
             self.license_type_label.setText(str(lic.get("license_type") or "test"))
             self.license_id_label.setText(str(lic.get("license_id") or "暂无数据"))
             self.issued_at_label.setText("暂无数据")
@@ -244,7 +252,7 @@ class LicensePage(QWidget):
                 lbl.setText("暂无数据")
             self.last_check_label.setText(str(lic.get("checked_at") or "暂无数据"))
 
-        # Device info
+        # Device info (updated even while tech_section is collapsed)
         dev = self.controller.get_device_info()
         self.device_id_label.setText(dev["device_id"])
         self.pubkey_hash_label.setText(dev["public_key_sha256"][:24] + "...")
@@ -258,10 +266,13 @@ class LicensePage(QWidget):
         else:
             self.dpapi_status_label.setText("不可用")
 
-        # Button enablement with clear tooltips
+        self.tech_section.set_summary(f"Device {dev['device_id'][:10]}...")
+
+        # Button enablement with double-submit protection
+        is_busy = self._submitting_op is not None
         client_ok = bool(lic.get("client_available", False))
         client_err = str(lic.get("client_error") or "授权服务端客户端不可用，请检查服务器 URL 设置")
-        self.activate_btn.setEnabled(client_ok)
+        self.activate_btn.setEnabled(client_ok and not is_busy)
         self.activate_btn.setToolTip(
             "向授权服务端提交设备 PoP 签名与激活码完成绑定" if client_ok else client_err
         )
@@ -269,7 +280,7 @@ class LicensePage(QWidget):
         has_cached_id = cache is not None or bool(
             self.controller.license_gate and self.controller.license_gate.current_license_id()
         )
-        self.refresh_btn.setEnabled(client_ok and has_cached_id)
+        self.refresh_btn.setEnabled(client_ok and has_cached_id and not is_busy)
         if not client_ok:
             self.refresh_btn.setToolTip(client_err)
         elif not has_cached_id:
@@ -284,15 +295,23 @@ class LicensePage(QWidget):
         self.toggle_echo_btn.setText("隐藏" if checked else "显示")
 
     def _on_activate_clicked(self) -> None:
+        if self._submitting_op is not None:
+            return
         code = self.code_edit.text().strip()
         if not code:
             self.op_status_label.setText("请输入激活码")
             return
+        self._submitting_op = "activate"
         self.activate_btn.setEnabled(False)
+        self.refresh_btn.setEnabled(False)
         self.op_status_label.setText("正在校验激活码并绑定设备...")
         self.controller.activate_license_async(code)
 
     def _on_refresh_clicked(self) -> None:
+        if self._submitting_op is not None:
+            return
+        self._submitting_op = "heartbeat"
+        self.activate_btn.setEnabled(False)
         self.refresh_btn.setEnabled(False)
         self.op_status_label.setText("正在同步授权心跳...")
         self.controller.refresh_license_async()
@@ -300,6 +319,8 @@ class LicensePage(QWidget):
     def _on_operation_completed(self, op_name: str, ok: bool, message: str) -> None:
         if op_name not in ("activate", "heartbeat"):
             return
+        if self._submitting_op == op_name:
+            self._submitting_op = None
         self.op_status_label.setText(message)
         if op_name == "activate" and ok:
             self.code_edit.clear()

@@ -18,8 +18,38 @@
     {
       "binding": "DB",
       "database_name": "tankpilot-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4a22fcda-cd7a-4c14-8964-70cbedb67674",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "env": {
+    "production": {
+      "name": "tankpilot-backend",
+      "observability": {
+        "enabled": true,
+        "traces": {
+          "enabled": true
+        }
+      },
+      "vars": {
+        "ENVIRONMENT": "prod",
+        "REQUIRE_ADMIN_TOTP": "1",
+        "ADMIN_CORS_ORIGIN": "https://admin.tike1099.cc.cd"
+      },
+      "routes": [
+        {
+          "pattern": "admin.tike1099.cc.cd/api/*",
+          "zone_name": "tike1099.cc.cd"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "tankpilot-db",
+          "database_id": "4a22fcda-cd7a-4c14-8964-70cbedb67674",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
 }

@@ -16,11 +16,14 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from tankpilot import __version__, VERSION_CODE
 from tankpilot.capture.manager import CaptureManager
-from tankpilot.capture.window_finder import WindowInfo, find_game_window, list_windows
+from tankpilot.capture.window_finder import WindowInfo, find_game_window, inspect_window, list_windows
 from tankpilot.core.config import (
     AppConfig,
     PresetConfig,
+    StopCondition,
+    StopConditionsConfig,
     TaskConfig,
+    VALID_TASK_MODES,
     delete_preset as delete_preset_file,
     list_presets as list_preset_files,
     load_app_config,
@@ -58,7 +61,7 @@ from tankpilot.licensing.verifier import (
     SignedLicenseGate,
 )
 from tankpilot.vision.recognizer import SceneRecognizer
-from tankpilot.vision.templates import TemplateRegistry
+from tankpilot.vision.templates import TemplateRegistry, resolve_templates_root
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +181,9 @@ class TankPilotController(QObject):
         self._spawned_procs: list[subprocess.Popen[bytes]] = []
         self._cached_windows: list[WindowInfo] = []
         self._selected_hwnd: int = 0
+        self._inspect_window = inspect_window
+        self._refreshing_windows: bool = False
+        self._initial_window_scan_triggered: bool = False
         self._latest_update_manifest: UpdateManifest | None = None
         self._latest_staged_update: StagedUpdate | None = None
         self._client_error: str = ""
@@ -359,8 +365,11 @@ class TankPilotController(QObject):
         self._services_started = True
 
         # Initialize vision recognizer & task runner only after EULA acceptance
-        self._ensure_recognizer()
-        self._ensure_runner()
+        try:
+            self._ensure_recognizer()
+            self._ensure_runner()
+        except (FileNotFoundError, ValueError, OSError) as exc:
+            logger.warning("Runtime recognizer/runner deferred (templates unavailable): %s", exc)
 
         # Attach live log bridge
         if self._log_handler is None:
@@ -580,26 +589,61 @@ class TankPilotController(QObject):
         return self.app_config.source_mode
 
     def get_template_status(self) -> dict[str, Any]:
-        reg = (
-            self._recognizer.registry
-            if self._recognizer is not None
-            else TemplateRegistry(source_mode=self.app_config.source_mode)
-        )
-        return {
-            "source_mode": reg.source_mode,
-            "is_ready": reg.is_ready,
-            "status": reg.status,
-            "scenes_count": len(reg.scenes),
-            "templates_count": len(reg.templates),
-            "missing_files": list(reg.missing_files),
-            "manifest_path": str(reg.manifest_path),
-        }
+        src = self.app_config.source_mode
+        if self._recognizer is not None:
+            reg = self._recognizer.registry
+            return {
+                "source_mode": reg.source_mode,
+                "is_ready": reg.is_ready,
+                "status": reg.status,
+                "scenes_count": len(reg.scenes),
+                "templates_count": len(reg.templates),
+                "missing_files": list(reg.missing_files),
+                "manifest_path": str(reg.manifest_path),
+            }
+        expected_manifest = resolve_templates_root() / src / "manifest.json"
+        try:
+            reg = TemplateRegistry(source_mode=src)
+            return {
+                "source_mode": reg.source_mode,
+                "is_ready": reg.is_ready,
+                "status": reg.status,
+                "scenes_count": len(reg.scenes),
+                "templates_count": len(reg.templates),
+                "missing_files": list(reg.missing_files),
+                "manifest_path": str(reg.manifest_path),
+            }
+        except FileNotFoundError:
+            return {
+                "source_mode": src,
+                "is_ready": False,
+                "status": "manifest_missing",
+                "scenes_count": 0,
+                "templates_count": 0,
+                "missing_files": [],
+                "manifest_path": str(expected_manifest),
+            }
+        except (ValueError, OSError):
+            return {
+                "source_mode": src,
+                "is_ready": False,
+                "status": "manifest_invalid",
+                "scenes_count": 0,
+                "templates_count": 0,
+                "missing_files": [],
+                "manifest_path": str(expected_manifest),
+            }
 
     def get_selected_hwnd(self) -> int:
         return self._selected_hwnd
 
     def set_selected_hwnd(self, hwnd: int) -> None:
-        self._selected_hwnd = max(0, int(hwnd))
+        target = max(0, int(hwnd))
+        changed = target != self._selected_hwnd
+        self._selected_hwnd = target
+        if changed:
+            self.windows_refreshed.emit(list(self._cached_windows))
+            self.state_changed.emit(self.get_runner_snapshot())
 
     def get_cached_windows(self) -> list[WindowInfo]:
         return list(self._cached_windows)
@@ -610,7 +654,12 @@ class TankPilotController(QObject):
         return wins
 
     def refresh_windows_async(self) -> None:
+        if self._refreshing_windows or self._is_shutting_down:
+            return
+        self._refreshing_windows = True
+
         def _done(res: Any, err: Any) -> None:
+            self._refreshing_windows = False
             if err is not None:
                 self.toast_requested.emit(f"刷新窗口列表失败: {err}", "error")
                 return
@@ -624,7 +673,199 @@ class TankPilotController(QObject):
         win = find_game_window(title_patterns=hints)
         if win is not None:
             self._selected_hwnd = win.hwnd
+            updated = [w for w in self._cached_windows if w.hwnd != win.hwnd]
+            updated.insert(0, win)
+            self._cached_windows = updated
+            self.windows_refreshed.emit(list(self._cached_windows))
+            self.state_changed.emit(self.get_runner_snapshot())
         return win
+
+    def get_readiness_summary(self) -> dict[str, Any]:
+        lic = self.get_license_status()
+        license_ok = bool(lic.get("valid", False))
+        offline_mode = bool(lic.get("offline_mode", False))
+        lic_code = str(lic.get("code", "UNLICENSED"))
+        lic_msg = str(lic.get("message", "")).strip()
+        if license_ok:
+            license_label = "离线宽限中" if offline_mode else "已授权"
+            license_detail = lic_msg or ("离线宽限期间可继续运行" if offline_mode else "设备授权有效")
+        else:
+            license_label = "未激活" if lic_code == "UNLICENSED" else f"授权受限 ({lic_code})"
+            license_detail = lic_msg or "未激活，请输入激活码完成设备授权"
+
+        tpl = self.get_template_status()
+        source_mode = str(tpl.get("source_mode", self.get_source_mode()))
+        template_ok = bool(tpl.get("is_ready", False))
+        if template_ok:
+            scenes_count = int(tpl.get("scenes_count", 0))
+            template_detail = (
+                f"真实模板已就绪 ({scenes_count} 场景)"
+                if source_mode == "real"
+                else f"模拟模板已就绪 ({scenes_count} 场景)"
+            )
+        else:
+            tpl_status = str(tpl.get("status", "not_ready"))
+            template_detail = (
+                f"真实模板未就绪 ({tpl_status})，请先打开素材采集工具采集真实画面"
+                if source_mode == "real"
+                else f"模板未就绪 ({tpl_status})"
+            )
+
+        window_ok = False
+        window_hwnd = 0
+        window_title = ""
+        uipi_ok = True
+        window_detail = "未手动指定窗口（可直接启动并自动查找）"
+
+        if self._selected_hwnd > 0:
+            try:
+                info = self._inspect_window(self._selected_hwnd)
+            except Exception:
+                info = None
+            if info is None or not getattr(info, "exists", False):
+                stale_hwnd = self._selected_hwnd
+                self._selected_hwnd = 0
+                self._cached_windows = [w for w in self._cached_windows if w.hwnd != stale_hwnd]
+                window_detail = "原绑定窗口已关闭或失效，请重新定位或启动时自动查找"
+            else:
+                window_ok = True
+                window_hwnd = int(info.hwnd)
+                window_title = info.title or f"HWND {info.hwnd}"
+                uipi_ok = bool(info.uipi_accessible)
+                if not uipi_ok:
+                    window_detail = info.uipi_error or "目标窗口权限高于助手，请以普通权限运行游戏"
+                else:
+                    dpi_pct = int(round(info.scaling * 100)) if info.scaling else 100
+                    window_detail = f"{info.client_width}x{info.client_height} · DPI {dpi_pct}%"
+        elif not self._cached_windows and not self._initial_window_scan_triggered:
+            self._initial_window_scan_triggered = True
+            self.refresh_windows_async()
+
+        mode = self.task_config.mode
+        custom_ok = (mode != "custom") or (len(self.task_config.steps) > 0)
+        config_ok = custom_ok
+        if not custom_ok:
+            config_detail = "自定义模式尚未配置执行步骤，请前往「任务配置」添加步骤"
+        elif mode == "gold_target" and self.task_config.target_gold_delta == 0:
+            config_detail = "金币目标增量为 0（将持续运行至手动或停机条件触发）"
+        elif mode == "exp_target" and self.task_config.target_exp_delta == 0:
+            config_detail = "经验目标增量为 0（将持续运行至手动或停机条件触发）"
+        elif (
+            self.task_config.stop_conditions.operator == "ALL"
+            and self.task_config.stop_conditions.conditions
+        ):
+            cond_count = len(self.task_config.stop_conditions.conditions)
+            config_detail = f"方案就绪（当前保留高阶组合规则 ALL，共 {cond_count} 项停机条件）"
+        else:
+            config_detail = "任务方案配置就绪"
+
+        blockers: list[str] = []
+        if not license_ok:
+            blockers.append(license_detail)
+        if source_mode == "real" and not template_ok:
+            blockers.append(template_detail)
+        if not uipi_ok:
+            blockers.append(window_detail)
+        if not config_ok:
+            blockers.append(config_detail)
+
+        can_start = len(blockers) == 0
+        all_ready = bool(can_start and window_ok)
+        blocking_reason = blockers[0] if blockers else ""
+
+        return {
+            "license_ok": license_ok,
+            "license_label": license_label,
+            "license_detail": license_detail,
+            "window_ok": window_ok,
+            "window_hwnd": window_hwnd,
+            "window_title": window_title,
+            "window_detail": window_detail,
+            "uipi_ok": uipi_ok,
+            "template_ok": template_ok,
+            "source_mode": source_mode,
+            "template_detail": template_detail,
+            "custom_ok": custom_ok,
+            "config_ok": config_ok,
+            "config_detail": config_detail,
+            "can_start": can_start,
+            "all_ready": all_ready,
+            "blocking_reason": blocking_reason,
+        }
+
+    def quick_apply_mode_and_stop(
+        self,
+        mode: str,
+        *,
+        max_battles: int = 0,
+        duration_minutes: int = 0,
+    ) -> tuple[bool, str]:
+        if self.is_running():
+            return False, "任务运行中，请先停止后再切换模式或停机条件"
+
+        cleaned_mode = str(mode or "").strip()
+        if cleaned_mode not in VALID_TASK_MODES:
+            return False, f"不支持的任务模式: {mode!r}"
+
+        try:
+            battles = int(max_battles)
+            minutes = int(duration_minutes)
+        except (TypeError, ValueError):
+            return False, "停机目标必须为整数"
+        if battles < 0 or minutes < 0:
+            return False, "停机目标数值不能为负数"
+
+        try:
+            next_cfg = TaskConfig.from_dict(self.task_config.to_dict())
+            next_cfg.mode = cleaned_mode  # type: ignore[assignment]
+
+            prev_op = next_cfg.stop_conditions.operator
+            other_conditions = [
+                c
+                for c in next_cfg.stop_conditions.conditions
+                if c.type not in ("max_battles", "duration_seconds")
+            ]
+            new_conditions = list(other_conditions)
+            if battles > 0:
+                new_conditions.append(StopCondition(type="max_battles", value=battles))
+            if minutes > 0:
+                new_conditions.append(StopCondition(type="duration_seconds", value=minutes * 60))
+
+            new_op = "ANY" if not new_conditions else prev_op
+            next_cfg.stop_conditions = StopConditionsConfig(
+                operator=new_op,  # type: ignore[arg-type]
+                conditions=new_conditions,
+            )
+            validated = next_cfg.validate()
+
+            preset_name = (self.app_config.active_preset or "").strip() or "default"
+            desc = ""
+            try:
+                existing_preset = load_preset_file(preset_name, presets_dir=self.paths.presets_dir)
+                desc = existing_preset.description
+            except Exception:
+                desc = ""
+
+            preset = PresetConfig(name=preset_name, task=validated, description=desc).validate()
+            save_preset_file(preset, presets_dir=self.paths.presets_dir)
+            self.db.save_preset_record(preset.name, preset.task.mode, preset.to_dict())
+            if self.app_config.active_preset != preset.name:
+                self.app_config.active_preset = preset.name
+                save_app_config_file(self.app_config, path=self.paths.config_file)
+
+            ok, msg = self.update_task_config(validated)
+            if not ok:
+                return False, msg
+
+            notes: list[str] = []
+            if new_op == "ALL" and other_conditions:
+                notes.append("当前保留高阶组合规则 (ALL)")
+            if validated.mode == "custom" and not validated.steps:
+                notes.append("自定义模式尚未配置执行步骤")
+            suffix = f"（{'；'.join(notes)}）" if notes else ""
+            return True, f"已应用快捷任务方案{suffix}"
+        except Exception as exc:
+            return False, f"应用快捷方案失败: {exc}"
 
     def start_task(self, hwnd: int = 0) -> tuple[bool, str]:
         target_hwnd = int(hwnd) if hwnd > 0 else self._selected_hwnd
@@ -632,6 +873,12 @@ class TankPilotController(QObject):
             get_license_gate().require_valid()
         except LicenseCheckError as exc:
             msg = f"未授权或授权无效，无法启动任务 ({exc.code}): {exc}"
+            self.toast_requested.emit(msg, "warning")
+            return False, msg
+
+        tpl = self.get_template_status()
+        if tpl.get("source_mode") == "real" and not tpl.get("is_ready"):
+            msg = f"真实素材模板未就绪 ({tpl.get('status', 'not_ready')})，请先采集模板或切换回模拟环境"
             self.toast_requested.emit(msg, "warning")
             return False, msg
 
@@ -650,14 +897,14 @@ class TankPilotController(QObject):
             return False, msg
 
     def pause_task(self) -> tuple[bool, str]:
-        if not self.runner.is_running:
+        if not self.is_running():
             return False, "当前没有运行中的任务"
         self.runner.pause("user_pause")
         self.toast_requested.emit("任务已暂停", "info")
         return True, "任务已暂停"
 
     def resume_task(self) -> tuple[bool, str]:
-        if not self.runner.is_running:
+        if not self.is_running():
             return False, "当前没有运行中的任务"
         try:
             self.runner.resume()
@@ -669,22 +916,26 @@ class TankPilotController(QObject):
             return False, msg
 
     def toggle_start_pause(self, hwnd: int = 0) -> tuple[bool, str]:
-        if not self.runner.is_running:
+        if not self.is_running():
             return self.start_task(hwnd=hwnd)
         if self.runner.is_paused:
             return self.resume_task()
         return self.pause_task()
 
     def stop_task(self, reason: str = "user_stop") -> tuple[bool, str]:
-        if not self.runner.is_running:
+        if not self.is_running():
             return False, "当前没有运行中的任务"
         self.runner.stop(reason=reason)
         self.toast_requested.emit("已发送安全停止信号", "info")
         return True, "已发送安全停止信号"
 
     def emergency_stop(self, reason: str = "user_emergency_stop") -> dict[str, int]:
-        released = self.runner.emergency_stop(reason=reason)
-        self.state_changed.emit(self.runner.get_status_snapshot())
+        try:
+            released = self.runner.emergency_stop(reason=reason)
+            self.state_changed.emit(self.runner.get_status_snapshot())
+        except (FileNotFoundError, ValueError, OSError):
+            released = {"released_keys": 0, "released_mouse": 0}
+            self.state_changed.emit(self.get_runner_snapshot())
         self.toast_requested.emit("已触发紧急停止！全部待执行操作已中断并释放输入状态", "warning")
         return released
 

@@ -142,6 +142,93 @@ class Card(QFrame):
             self._subtitle_label.setText(subtitle)
 
 
+class CollapsibleSection(QFrame):
+    """Progressive-disclosure container that keeps child widgets alive when collapsed."""
+
+    toggled = Signal(bool)
+
+    def __init__(
+        self,
+        title: str,
+        subtitle: str = "",
+        *,
+        expanded: bool = False,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("CollapsibleSection")
+        self._title = title
+        self._expanded = bool(expanded)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(8)
+
+        self.toggle_btn = QPushButton()
+        self.toggle_btn.setObjectName("CollapsibleToggle")
+        self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle_btn.clicked.connect(self._on_toggle_clicked)
+        header_row.addWidget(self.toggle_btn, 1)
+
+        self.summary_label = QLabel("")
+        self.summary_label.setObjectName("CollapsibleSummary")
+        self.summary_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.summary_label.setVisible(False)
+        header_row.addWidget(self.summary_label)
+
+        root.addLayout(header_row)
+
+        self.subtitle_label = QLabel(subtitle)
+        self.subtitle_label.setObjectName("MutedLabel")
+        self.subtitle_label.setWordWrap(True)
+        self.subtitle_label.setVisible(bool(subtitle))
+        root.addWidget(self.subtitle_label)
+
+        self.content_widget = QWidget(self)
+        self.content_widget.setObjectName("CollapsibleBody")
+        self._body_layout = QVBoxLayout(self.content_widget)
+        self._body_layout.setContentsMargins(2, 4, 2, 2)
+        self._body_layout.setSpacing(8)
+        root.addWidget(self.content_widget)
+
+        self._sync_ui()
+
+    def body_layout(self) -> QVBoxLayout:
+        return self._body_layout
+
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    def set_expanded(self, expanded: bool) -> None:
+        target = bool(expanded)
+        changed = target != self._expanded
+        self._expanded = target
+        self._sync_ui()
+        if changed:
+            self.toggled.emit(self._expanded)
+
+    def set_summary(self, text: str) -> None:
+        cleaned = str(text or "").strip()
+        self.summary_label.setText(cleaned)
+        self.summary_label.setVisible(bool(cleaned))
+
+    def set_title(self, title: str) -> None:
+        self._title = str(title)
+        self._sync_ui()
+
+    def _on_toggle_clicked(self) -> None:
+        self.set_expanded(not self._expanded)
+
+    def _sync_ui(self) -> None:
+        arrow = "－" if self._expanded else "＋"
+        self.toggle_btn.setText(f"{arrow} {self._title}")
+        self.content_widget.setVisible(self._expanded)
+
+
 class MetricStatCard(QFrame):
     """KPI card with tabular-numeral metric value, subtitle, and optional status badge."""
 
@@ -586,6 +673,7 @@ __all__ = [
     "BadgeVariant",
     "Card",
     "ChartSeries",
+    "CollapsibleSection",
     "ConfirmDialog",
     "EmptyStateWidget",
     "MetricStatCard",

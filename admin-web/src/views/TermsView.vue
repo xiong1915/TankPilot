@@ -142,7 +142,7 @@ onMounted(loadTerms);
           />
         </div>
 
-        <div style="margin-top: 14px; display: flex; justify-content: flex-end">
+        <div class="form-actions-mobile-full" style="margin-top: 14px; display: flex; justify-content: flex-end">
           <button type="submit" class="btn btn-primary" :disabled="creating">
             {{ creating ? '保存中...' : '保存条款草稿' }}
           </button>
@@ -167,7 +167,7 @@ onMounted(loadTerms);
       <div v-if="error" class="alert alert-danger" style="margin-bottom: 12px">{{ error }}</div>
       <div v-if="loading" class="empty-state">加载中...</div>
       <div v-else-if="termsList.length === 0" class="empty-state">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -182,17 +182,17 @@ onMounted(loadTerms);
           </thead>
           <tbody>
             <tr v-for="item in termsList" :key="item.id">
-              <td class="mono">v{{ item.version }}</td>
-              <td class="tabular-nums">{{ item.version_code }}</td>
-              <td>{{ item.title }}</td>
-              <td>
+              <td data-label="版本" class="mono">v{{ item.version }}</td>
+              <td data-label="版本码" class="tabular-nums">{{ item.version_code }}</td>
+              <td data-label="标题">{{ item.title }}</td>
+              <td data-label="状态">
                 <span :class="termsStatusBadgeClass(item.status)">
                   {{ TERMS_STATUS_LABELS[item.status] || item.status }}
                 </span>
               </td>
-              <td class="tabular-nums">{{ formatDateTime(item.effective_at) }}</td>
-              <td class="tabular-nums">{{ formatDateTime(item.published_at) }}</td>
-              <td>
+              <td data-label="生效时间" class="tabular-nums">{{ formatDateTime(item.effective_at) }}</td>
+              <td data-label="发布时间" class="tabular-nums">{{ formatDateTime(item.published_at) }}</td>
+              <td data-label="操作" class="cell-actions">
                 <div class="toolbar" style="gap: 6px">
                   <button type="button" class="btn btn-sm" @click="previewTarget = item">预览正文</button>
                   <button

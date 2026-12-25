@@ -1,25 +1,31 @@
-"""Dashboard overview page showing live state, SQLite KPIs, quick actions, and recent sessions."""
+"""Guided Quick-Start Dashboard page for TankPilot."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
+    QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from tankpilot.core.config import VALID_TASK_MODES
 from tankpilot.core.models import RunSession
 from tankpilot.engine.metrics import MetricsSample
 from tankpilot.engine.runner import RunnerStatusSnapshot
@@ -27,6 +33,7 @@ from tankpilot.ui.viewmodels import TankPilotController
 from tankpilot.ui.widgets.common import (
     BadgeVariant,
     Card,
+    CollapsibleSection,
     EmptyStateWidget,
     MetricStatCard,
     SourceModeBadge,
@@ -68,6 +75,14 @@ _SESSION_STATUS_LABELS: dict[str, str] = {
     "faulted": "异常故障",
 }
 
+_QUICK_STOP_PRESETS: tuple[tuple[str, str, int, int], ...] = (
+    ("manual", "不限 / 手动停", 0, 0),
+    ("min_30", "运行 30 分钟", 0, 30),
+    ("min_60", "运行 60 分钟", 0, 60),
+    ("bat_10", "打满 10 局", 10, 0),
+    ("bat_30", "打满 30 局", 30, 0),
+)
+
 
 def _format_duration(seconds: float) -> str:
     total = max(0, int(round(seconds)))
@@ -76,8 +91,19 @@ def _format_duration(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
+def _repolish(widget: QWidget) -> None:
+    style = widget.style()
+    if style is not None:
+        style.unpolish(widget)
+        style.polish(widget)
+    widget.update()
+
+
 class DashboardPage(QWidget):
-    """总览仪表盘页面：聚合状态机、授权、SQLite 收益与系统遥测。"""
+    """引导式一键启动台：3 步启动前就绪区、原地快速激活、核心 KPI 与折叠遥测。"""
+
+    navigate_requested = Signal(str)
+    open_capture_requested = Signal()
 
     def __init__(
         self,
@@ -88,6 +114,8 @@ class DashboardPage(QWidget):
         self.controller = controller
         self.setObjectName("DashboardPage")
         self._license_summary: dict[str, Any] = {}
+        self._readiness: dict[str, Any] = {}
+        self._activating_in_flight = False
 
         self._build_ui()
         self._connect_signals()
@@ -106,90 +134,362 @@ class DashboardPage(QWidget):
         container = QWidget()
         root = QVBoxLayout(container)
         root.setContentsMargins(2, 2, 6, 12)
-        root.setSpacing(14)
+        root.setSpacing(12)
         scroll.setWidget(container)
 
-        # Row 1 KPI cards: FSM/License, Duration, Battles, Gold/Exp
-        kpi_grid = QGridLayout()
-        kpi_grid.setSpacing(12)
+        # ------------------------------------------------------------------
+        # 1. Top 3-Step Pre-flight Readiness Bar (Row 1: 3 cards, Row 2: inline activation)
+        # ------------------------------------------------------------------
+        readiness_wrap = QVBoxLayout()
+        readiness_wrap.setSpacing(10)
 
-        self.state_card = MetricStatCard(
-            "运行状态与授权",
-            "空闲",
-            "授权状态检查中",
-            badge_text="空闲",
-            badge_variant="neutral",
-        )
-        self.duration_card = MetricStatCard("累计运行时长", "暂无数据", "尚未产生运行记录")
-        self.battles_card = MetricStatCard("累计对局 (胜/负)", "暂无数据", "暂无对局记录")
-        self.yield_card = MetricStatCard("金币 / 经验增量", "暂无数据", "暂无时均收益数据")
+        steps_grid = QGridLayout()
+        steps_grid.setSpacing(10)
+        for col in range(3):
+            steps_grid.setColumnStretch(col, 1)
 
-        # Row 2 Telemetry cards: CPU, RSS, GPU, FPS/OCR
-        self.cpu_card = MetricStatCard("CPU 占用", "不可用", "等待遥测采样")
-        self.mem_card = MetricStatCard("内存占用 (RSS)", "不可用", "等待遥测采样")
-        self.gpu_card = MetricStatCard("GPU 占用", "不可用", "仅在可用时读取，绝不伪造")
-        self.perf_card = MetricStatCard("捕获 FPS / OCR 延迟", "不可用", "等待视觉管线采样")
+        # Step 1: License status
+        self.lic_step_card = QFrame()
+        self.lic_step_card.setObjectName("ReadinessCard")
+        self.lic_step_card.setProperty("ready", "false")
+        lic_lay = QVBoxLayout(self.lic_step_card)
+        lic_lay.setContentsMargins(12, 10, 12, 10)
+        lic_lay.setSpacing(6)
 
-        kpi_grid.addWidget(self.state_card, 0, 0)
-        kpi_grid.addWidget(self.duration_card, 0, 1)
-        kpi_grid.addWidget(self.battles_card, 0, 2)
-        kpi_grid.addWidget(self.yield_card, 0, 3)
-        kpi_grid.addWidget(self.cpu_card, 1, 0)
-        kpi_grid.addWidget(self.mem_card, 1, 1)
-        kpi_grid.addWidget(self.gpu_card, 1, 2)
-        kpi_grid.addWidget(self.perf_card, 1, 3)
-        for col in range(4):
-            kpi_grid.setColumnStretch(col, 1)
-        root.addLayout(kpi_grid)
+        lic_hdr = QHBoxLayout()
+        lic_hdr.setSpacing(6)
+        lic_step_num = QLabel("① 授权状态")
+        lic_step_num.setObjectName("ReadinessStepBadge")
+        lic_hdr.addWidget(lic_step_num)
+        self.lic_step_badge = StatusBadge("检查中", "neutral")
+        lic_hdr.addWidget(self.lic_step_badge)
+        lic_hdr.addStretch(1)
+        self.lic_manage_btn = QPushButton("管理")
+        self.lic_manage_btn.setObjectName("GhostButton")
+        self.lic_manage_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.lic_manage_btn.clicked.connect(lambda: self.navigate_requested.emit("license"))
+        lic_hdr.addWidget(self.lic_manage_btn)
+        lic_lay.addLayout(lic_hdr)
 
-        # Quick Actions Card
-        actions_card = Card("快捷操作", "一键启停、紧急中断与本地模拟/采集工具入口")
-        if actions_card.header_layout is not None:
-            self.source_badge = SourceModeBadge(self.controller.get_source_mode())
-            actions_card.header_layout.addWidget(self.source_badge)
-            self.template_badge = StatusBadge("模板检查中", "neutral")
-            actions_card.header_layout.addWidget(self.template_badge)
+        self.lic_step_detail = QLabel("正在检查本地授权状态...")
+        self.lic_step_detail.setObjectName("MutedLabel")
+        self.lic_step_detail.setWordWrap(True)
+        lic_lay.addWidget(self.lic_step_detail, 1)
+        steps_grid.addWidget(self.lic_step_card, 0, 0)
+
+        # Step 2: Game Window
+        self.win_step_card = QFrame()
+        self.win_step_card.setObjectName("ReadinessCard")
+        self.win_step_card.setProperty("ready", "false")
+        win_lay = QVBoxLayout(self.win_step_card)
+        win_lay.setContentsMargins(12, 10, 12, 10)
+        win_lay.setSpacing(6)
+
+        win_hdr = QHBoxLayout()
+        win_hdr.setSpacing(6)
+        win_step_num = QLabel("② 游戏窗口")
+        win_step_num.setObjectName("ReadinessStepBadge")
+        win_hdr.addWidget(win_step_num)
+        self.win_step_badge = StatusBadge("自动查找", "neutral")
+        win_hdr.addWidget(self.win_step_badge)
+        win_hdr.addStretch(1)
+        win_lay.addLayout(win_hdr)
+
+        self.win_step_detail = QLabel("自动查找（未指定）")
+        self.win_step_detail.setObjectName("MutedLabel")
+        self.win_step_detail.setWordWrap(True)
+        win_lay.addWidget(self.win_step_detail, 1)
+
+        win_btn_row = QHBoxLayout()
+        win_btn_row.setSpacing(6)
+        self.auto_find_window_btn = QPushButton("自动定位窗口")
+        self.auto_find_window_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.auto_find_window_btn.setToolTip("自动识别并绑定游戏或 Mock 窗口")
+        self.auto_find_window_btn.clicked.connect(self._on_auto_find_window_clicked)
+        win_btn_row.addWidget(self.auto_find_window_btn)
+
+        self.launch_mock_btn = QPushButton("启动模拟窗口")
+        self.launch_mock_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.launch_mock_btn.setToolTip("启动独立 Mock 游戏窗口用于本地闭环测试")
+        self.launch_mock_btn.clicked.connect(self.controller.launch_mock_game)
+        win_btn_row.addWidget(self.launch_mock_btn)
+        win_btn_row.addStretch(1)
+        win_lay.addLayout(win_btn_row)
+        steps_grid.addWidget(self.win_step_card, 0, 1)
+
+        # Step 3: Current Plan (quick mode & quick stop)
+        self.plan_step_card = QFrame()
+        self.plan_step_card.setObjectName("ReadinessCard")
+        self.plan_step_card.setProperty("ready", "true")
+        plan_lay = QVBoxLayout(self.plan_step_card)
+        plan_lay.setContentsMargins(12, 10, 12, 10)
+        plan_lay.setSpacing(6)
+
+        plan_hdr = QHBoxLayout()
+        plan_hdr.setSpacing(6)
+        plan_step_num = QLabel("③ 当前方案")
+        plan_step_num.setObjectName("ReadinessStepBadge")
+        plan_hdr.addWidget(plan_step_num)
+        self.plan_step_badge = StatusBadge("已就绪", "success")
+        plan_hdr.addWidget(self.plan_step_badge)
+        plan_hdr.addStretch(1)
+        self.advanced_config_btn = QPushButton("高级配置")
+        self.advanced_config_btn.setObjectName("GhostButton")
+        self.advanced_config_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.advanced_config_btn.clicked.connect(lambda: self.navigate_requested.emit("tasks_config"))
+        plan_hdr.addWidget(self.advanced_config_btn)
+        plan_lay.addLayout(plan_hdr)
+
+        combo_grid = QGridLayout()
+        combo_grid.setSpacing(6)
+
+        mode_lbl = QLabel("模式")
+        mode_lbl.setObjectName("SubtleLabel")
+        self.quick_mode_combo = QComboBox()
+        self.quick_mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.quick_mode_combo.setMinimumContentsLength(8)
+        self.quick_mode_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        for mode_key in VALID_TASK_MODES:
+            self.quick_mode_combo.addItem(_MODE_LABELS.get(mode_key, mode_key), mode_key)
+        self.quick_mode_combo.currentIndexChanged.connect(self._on_quick_mode_changed)
+        combo_grid.addWidget(mode_lbl, 0, 0)
+        combo_grid.addWidget(self.quick_mode_combo, 0, 1)
+
+        stop_lbl = QLabel("停机")
+        stop_lbl.setObjectName("SubtleLabel")
+        self.quick_stop_combo = QComboBox()
+        self.quick_stop_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.quick_stop_combo.setMinimumContentsLength(8)
+        self.quick_stop_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        for key, label, _bat, _mins in _QUICK_STOP_PRESETS:
+            self.quick_stop_combo.addItem(label, key)
+        self.quick_stop_combo.addItem("自定义分钟 / 局数...", "custom_stop")
+        self.quick_stop_combo.currentIndexChanged.connect(self._on_quick_stop_combo_changed)
+        combo_grid.addWidget(stop_lbl, 1, 0)
+        combo_grid.addWidget(self.quick_stop_combo, 1, 1)
+        combo_grid.setColumnStretch(1, 1)
+        plan_lay.addLayout(combo_grid)
+
+        # Inline custom stop target row (shown when custom_stop is picked)
+        self.custom_stop_row = QWidget()
+        custom_stop_lay = QHBoxLayout(self.custom_stop_row)
+        custom_stop_lay.setContentsMargins(0, 0, 0, 0)
+        custom_stop_lay.setSpacing(4)
+        self.custom_stop_type_combo = QComboBox()
+        self.custom_stop_type_combo.addItem("分钟", "minutes")
+        self.custom_stop_type_combo.addItem("局数", "battles")
+        self.custom_stop_value_spin = QSpinBox()
+        self.custom_stop_value_spin.setRange(1, 1440)
+        self.custom_stop_value_spin.setValue(45)
+        self.custom_stop_apply_btn = QPushButton("应用")
+        self.custom_stop_apply_btn.clicked.connect(self._on_custom_stop_applied)
+        custom_stop_lay.addWidget(self.custom_stop_type_combo)
+        custom_stop_lay.addWidget(self.custom_stop_value_spin, 1)
+        custom_stop_lay.addWidget(self.custom_stop_apply_btn)
+        self.custom_stop_row.setVisible(False)
+        plan_lay.addWidget(self.custom_stop_row)
+
+        # Plan notices & quick fix buttons (custom empty steps / real capture / delta=0)
+        self.plan_notice_label = QLabel("")
+        self.plan_notice_label.setObjectName("MutedLabel")
+        self.plan_notice_label.setWordWrap(True)
+        self.plan_notice_label.setVisible(False)
+        plan_lay.addWidget(self.plan_notice_label)
+
+        plan_fix_row = QHBoxLayout()
+        plan_fix_row.setSpacing(6)
+        self.goto_custom_steps_btn = QPushButton("去添加步骤")
+        self.goto_custom_steps_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.goto_custom_steps_btn.clicked.connect(lambda: self.navigate_requested.emit("tasks_config"))
+        self.goto_custom_steps_btn.setVisible(False)
+        plan_fix_row.addWidget(self.goto_custom_steps_btn)
+
+        self.open_capture_btn = QPushButton("打开素材采集")
+        self.open_capture_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_capture_btn.clicked.connect(self.open_capture_requested.emit)
+        self.open_capture_btn.setVisible(False)
+        plan_fix_row.addWidget(self.open_capture_btn)
+        plan_fix_row.addStretch(1)
+        plan_lay.addLayout(plan_fix_row)
+
+        steps_grid.addWidget(self.plan_step_card, 0, 2)
+        readiness_wrap.addLayout(steps_grid)
+
+        # Row 2: Full-width inline Quick Activation Bar (visible ONLY when unlicensed)
+        self.quick_activate_bar = QFrame()
+        self.quick_activate_bar.setObjectName("QuickActivateBar")
+        act_lay = QHBoxLayout(self.quick_activate_bar)
+        act_lay.setContentsMargins(14, 10, 14, 10)
+        act_lay.setSpacing(8)
+
+        act_title = QLabel("快速激活")
+        act_title.setObjectName("CardTitle")
+        act_lay.addWidget(act_title)
+
+        self.quick_code_edit = QLineEdit()
+        self.quick_code_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.quick_code_edit.setPlaceholderText("粘贴或输入激活码即可立即启用（默认掩码保护）")
+        self.quick_code_edit.returnPressed.connect(self._on_quick_activate_clicked)
+        act_lay.addWidget(self.quick_code_edit, 1)
+
+        self.paste_code_btn = QPushButton("粘贴")
+        self.paste_code_btn.setObjectName("GhostButton")
+        self.paste_code_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.paste_code_btn.setToolTip("从剪贴板一键粘贴激活码")
+        self.paste_code_btn.clicked.connect(self._on_paste_code_clicked)
+        act_lay.addWidget(self.paste_code_btn)
+
+        self.toggle_code_vis_btn = QPushButton("显示")
+        self.toggle_code_vis_btn.setObjectName("GhostButton")
+        self.toggle_code_vis_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle_code_vis_btn.clicked.connect(self._on_toggle_code_visibility)
+        act_lay.addWidget(self.toggle_code_vis_btn)
+
+        self.quick_activate_btn = QPushButton("立即激活")
+        self.quick_activate_btn.setObjectName("PrimaryButton")
+        self.quick_activate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.quick_activate_btn.clicked.connect(self._on_quick_activate_clicked)
+        act_lay.addWidget(self.quick_activate_btn)
+
+        self.license_detail_btn = QPushButton("授权详情")
+        self.license_detail_btn.setObjectName("GhostButton")
+        self.license_detail_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.license_detail_btn.clicked.connect(lambda: self.navigate_requested.emit("license"))
+        act_lay.addWidget(self.license_detail_btn)
+
+        self.quick_activate_bar.setVisible(False)
+        readiness_wrap.addWidget(self.quick_activate_bar)
+        root.addLayout(readiness_wrap)
+
+        # ------------------------------------------------------------------
+        # 2. Primary Action Hero Card
+        # ------------------------------------------------------------------
+        hero_card = QFrame()
+        hero_card.setObjectName("HeroActionCard")
+        hero_lay = QVBoxLayout(hero_card)
+        hero_lay.setContentsMargins(16, 13, 16, 13)
+        hero_lay.setSpacing(10)
+
+        hero_hdr = QHBoxLayout()
+        hero_hdr.setSpacing(8)
+        hero_title = QLabel("任务控制台")
+        hero_title.setObjectName("SectionTitle")
+        hero_hdr.addWidget(hero_title)
+
+        self.source_badge = SourceModeBadge(self.controller.get_source_mode())
+        hero_hdr.addWidget(self.source_badge)
+
+        self.template_badge = StatusBadge("模板检查中", "neutral")
+        hero_hdr.addWidget(self.template_badge)
+
+        self.status_badge = StatusBadge("空闲", "neutral")
+        hero_hdr.addWidget(self.status_badge)
+        hero_hdr.addStretch(1)
+
+        self.run_details_btn = QPushButton("运行详情")
+        self.run_details_btn.setObjectName("GhostButton")
+        self.run_details_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.run_details_btn.clicked.connect(lambda: self.navigate_requested.emit("run_control"))
+        hero_hdr.addWidget(self.run_details_btn)
+
+        self.refresh_btn = QPushButton("刷新数据")
+        self.refresh_btn.setObjectName("GhostButton")
+        self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.refresh_btn.clicked.connect(self.refresh)
+        hero_hdr.addWidget(self.refresh_btn)
+        hero_lay.addLayout(hero_hdr)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
 
         self.start_pause_btn = QPushButton("一键启动")
-        self.start_pause_btn.setObjectName("PrimaryButton")
+        self.start_pause_btn.setObjectName("HeroStartButton")
+        self.start_pause_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.start_pause_btn.clicked.connect(self._on_start_pause_clicked)
         btn_row.addWidget(self.start_pause_btn)
 
+        self.stop_btn = QPushButton("安全停止")
+        self.stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stop_btn.setToolTip("安全停止当前运行中的任务并保存统计记录")
+        self.stop_btn.clicked.connect(self._on_stop_clicked)
+        btn_row.addWidget(self.stop_btn)
+
         self.emergency_stop_btn = QPushButton("紧急停止")
-        self.emergency_stop_btn.setObjectName("DangerButton")
-        self.emergency_stop_btn.setToolTip("立即中断全部待执行操作并释放输入控制状态")
+        self.emergency_stop_btn.setObjectName("DangerOutlineButton")
+        self.emergency_stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.emergency_stop_btn.setToolTip("立即中断全部待执行操作并释放输入控制状态 (Ctrl+Shift+X)")
         self.emergency_stop_btn.clicked.connect(self._on_emergency_stop_clicked)
+        self.emergency_btn = self.emergency_stop_btn
         btn_row.addWidget(self.emergency_stop_btn)
-
-        self.launch_mock_btn = QPushButton("启动 Mock 游戏")
-        self.launch_mock_btn.setToolTip("启动独立模拟游戏窗口用于联调与测试")
-        self.launch_mock_btn.clicked.connect(self.controller.launch_mock_game)
-        btn_row.addWidget(self.launch_mock_btn)
-
-        self.launch_capture_btn = QPushButton("启动 TankPilot Capture")
-        self.launch_capture_btn.setToolTip("启动独立素材采集工具以采集真实客户端截图")
-        self.launch_capture_btn.clicked.connect(self.controller.launch_capture_tool)
-        btn_row.addWidget(self.launch_capture_btn)
-
-        btn_row.addStretch(1)
-
-        self.refresh_btn = QPushButton("刷新数据")
-        self.refresh_btn.clicked.connect(self.refresh)
-        btn_row.addWidget(self.refresh_btn)
-
-        actions_card.body_layout().addLayout(btn_row)
 
         self.action_hint_label = QLabel("")
         self.action_hint_label.setObjectName("MutedLabel")
         self.action_hint_label.setWordWrap(True)
-        actions_card.body_layout().addWidget(self.action_hint_label)
-        root.addWidget(actions_card)
+        btn_row.addWidget(self.action_hint_label, 1)
+        hero_lay.addLayout(btn_row)
+        root.addWidget(hero_card)
 
-        # Recent Sessions Table Card
-        sessions_card = Card("近期运行会话", "来自本地 SQLite run_sessions（区分 MOCK / REAL 素材来源）")
+        # ------------------------------------------------------------------
+        # 3. Core 4 Business KPIs (always visible)
+        # ------------------------------------------------------------------
+        kpi_grid = QGridLayout()
+        kpi_grid.setSpacing(10)
+
+        self.state_card = MetricStatCard(
+            "运行状态",
+            "空闲",
+            "授权状态检查中",
+            badge_text="空闲",
+            badge_variant="neutral",
+        )
+        self.duration_card = MetricStatCard("累计时长", "暂无数据", "尚未产生运行记录")
+        self.battles_card = MetricStatCard("完成对局 (胜率)", "暂无数据", "暂无对局记录")
+        self.yield_card = MetricStatCard("金币 / 经验收益", "暂无数据", "暂无时均收益数据")
+
+        kpi_grid.addWidget(self.state_card, 0, 0)
+        kpi_grid.addWidget(self.duration_card, 0, 1)
+        kpi_grid.addWidget(self.battles_card, 0, 2)
+        kpi_grid.addWidget(self.yield_card, 0, 3)
+        for col in range(4):
+            kpi_grid.setColumnStretch(col, 1)
+        root.addLayout(kpi_grid)
+
+        # ------------------------------------------------------------------
+        # 4. Collapsible Technical Telemetry (collapsed by default)
+        # ------------------------------------------------------------------
+        self.telemetry_section = CollapsibleSection(
+            "系统性能遥测（高级）",
+            "CPU、内存占用 (RSS)、GPU 与视觉捕获 / OCR 延迟",
+            expanded=False,
+        )
+        tele_grid = QGridLayout()
+        tele_grid.setSpacing(10)
+
+        self.cpu_card = MetricStatCard("CPU 占用", "不可用", "等待遥测采样")
+        self.mem_card = MetricStatCard("内存占用 (RSS)", "不可用", "等待遥测采样")
+        self.gpu_card = MetricStatCard("GPU 占用", "不可用", "仅在可用时读取，绝不伪造")
+        self.perf_card = MetricStatCard("捕获 FPS / OCR 延迟", "不可用", "等待视觉管线采样")
+
+        tele_grid.addWidget(self.cpu_card, 0, 0)
+        tele_grid.addWidget(self.mem_card, 0, 1)
+        tele_grid.addWidget(self.gpu_card, 0, 2)
+        tele_grid.addWidget(self.perf_card, 0, 3)
+        for col in range(4):
+            tele_grid.setColumnStretch(col, 1)
+        self.telemetry_section.body_layout().addLayout(tele_grid)
+        root.addWidget(self.telemetry_section)
+
+        # ------------------------------------------------------------------
+        # 5. Recent Sessions Table
+        # ------------------------------------------------------------------
+        sessions_card = Card("近期运行记录", "来自本地 SQLite run_sessions（区分 MOCK / REAL 素材来源）")
+        if sessions_card.header_layout is not None:
+            self.view_stats_btn = QPushButton("查看完整统计")
+            self.view_stats_btn.setObjectName("GhostButton")
+            self.view_stats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.view_stats_btn.clicked.connect(lambda: self.navigate_requested.emit("stats"))
+            sessions_card.header_layout.addWidget(self.view_stats_btn)
+
         self.sessions_table = QTableWidget(0, 9)
         self.sessions_table.setHorizontalHeaderLabels(
             ["会话 ID", "模式", "素材源", "状态", "场次 (胜/负)", "金币变化", "经验变化", "时长", "开始时间"]
@@ -198,7 +498,7 @@ class DashboardPage(QWidget):
         self.sessions_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.sessions_table.setAlternatingRowColors(True)
         self.sessions_table.verticalHeader().setVisible(False)
-        self.sessions_table.setMinimumHeight(240)
+        self.sessions_table.setMinimumHeight(200)
         header = self.sessions_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -207,7 +507,7 @@ class DashboardPage(QWidget):
 
         self.sessions_empty = EmptyStateWidget(
             "暂无数据",
-            "本地 SQLite 尚无运行记录。激活授权并启动任务后，将在此展示真实统计与会话历史。",
+            "本地 SQLite 尚无运行记录。完成上方就绪检查并启动任务后，将在此展示真实统计与会话历史。",
         )
         sessions_card.body_layout().addWidget(self.sessions_empty)
         root.addWidget(sessions_card, 1)
@@ -217,18 +517,20 @@ class DashboardPage(QWidget):
         self.controller.metrics_updated.connect(self._on_metrics_updated)
         self.controller.license_changed.connect(self._on_license_changed)
         self.controller.source_mode_changed.connect(self._on_source_mode_changed)
+        self.controller.windows_refreshed.connect(self._on_windows_refreshed)
         self.controller.pages_refresh_requested.connect(self.refresh)
+        self.controller.operation_completed.connect(self._on_operation_completed)
 
     def apply_theme(self, theme_mode: str) -> None:
-        # Standard QSS widgets auto-refresh on MainWindow stylesheet update.
         _ = theme_mode
 
     def refresh(self) -> None:
         self._refresh_sqlite_summary()
         self._refresh_recent_sessions()
         self._license_summary = self.controller.get_license_status()
-        self._on_state_changed(self.controller.get_runner_snapshot())
+        self._sync_quick_plan_combos()
         self._on_source_mode_changed(self.controller.get_source_mode())
+        self._on_state_changed(self.controller.get_runner_snapshot())
         metrics = self.controller.get_latest_metrics()
         if metrics is not None:
             self._on_metrics_updated(metrics)
@@ -292,6 +594,154 @@ class DashboardPage(QWidget):
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.sessions_table.setItem(row_idx, col_idx, item)
 
+    def _sync_quick_plan_combos(self) -> None:
+        cfg = self.controller.get_task_config()
+        running = self.controller.is_running()
+
+        self.quick_mode_combo.blockSignals(True)
+        m_idx = self.quick_mode_combo.findData(cfg.mode)
+        if m_idx >= 0:
+            self.quick_mode_combo.setCurrentIndex(m_idx)
+        self.quick_mode_combo.setEnabled(not running)
+        self.quick_mode_combo.blockSignals(False)
+
+        battles, minutes = self._current_stop_targets_from_config()
+
+        matched_key: str | None = None
+        for key, _label, p_bat, p_min in _QUICK_STOP_PRESETS:
+            if battles == p_bat and minutes == p_min:
+                matched_key = key
+                break
+
+        self.quick_stop_combo.blockSignals(True)
+        if matched_key is not None:
+            s_idx = self.quick_stop_combo.findData(matched_key)
+            if s_idx >= 0:
+                self.quick_stop_combo.setCurrentIndex(s_idx)
+            self.custom_stop_row.setVisible(False)
+        else:
+            s_idx = self.quick_stop_combo.findData("custom_stop")
+            if s_idx >= 0:
+                self.quick_stop_combo.setCurrentIndex(s_idx)
+            if battles > 0:
+                self.custom_stop_type_combo.setCurrentIndex(self.custom_stop_type_combo.findData("battles"))
+                self.custom_stop_value_spin.setValue(min(1440, max(1, battles)))
+            else:
+                self.custom_stop_type_combo.setCurrentIndex(self.custom_stop_type_combo.findData("minutes"))
+                self.custom_stop_value_spin.setValue(min(1440, max(1, minutes or 45)))
+            self.custom_stop_row.setVisible(True)
+        self.quick_stop_combo.setEnabled(not running)
+        self.custom_stop_type_combo.setEnabled(not running)
+        self.custom_stop_value_spin.setEnabled(not running)
+        self.custom_stop_apply_btn.setEnabled(not running)
+        self.quick_stop_combo.blockSignals(False)
+
+    def _refresh_readiness(self, snap: RunnerStatusSnapshot | None = None) -> dict[str, Any]:
+        readiness = self.controller.get_readiness_summary()
+        self._readiness = readiness
+
+        # Card 1: License
+        lic_ok = bool(readiness.get("license_ok", False))
+        lic_label = str(readiness.get("license_label", "未激活"))
+        lic_detail = str(readiness.get("license_detail", ""))
+        offline = "离线宽限" in lic_label
+        self.lic_step_badge.set_status(
+            "离线宽限中" if offline else ("已就绪" if lic_ok else lic_label),
+            "warning" if (offline or not lic_ok) else "success",
+        )
+        self.lic_step_detail.setText(lic_detail)
+        self.lic_step_card.setProperty("ready", "true" if lic_ok else "false")
+        _repolish(self.lic_step_card)
+
+        # Inline quick activation bar only visible when unlicensed
+        self.quick_activate_bar.setVisible(not lic_ok)
+
+        # Card 2: Game window
+        win_ok = bool(readiness.get("window_ok", False))
+        uipi_ok = bool(readiness.get("uipi_ok", True))
+        win_title = str(readiness.get("window_title", ""))
+        win_detail = str(readiness.get("window_detail", "自动查找（未指定）"))
+        source_mode = str(readiness.get("source_mode", "mock"))
+        if win_ok and uipi_ok:
+            self.win_step_badge.set_status("已绑定", "success")
+            self.win_step_detail.setText(f"{win_title}\n{win_detail}")
+            self.win_step_card.setProperty("ready", "true")
+        elif win_ok and not uipi_ok:
+            self.win_step_badge.set_status("权限受限", "danger")
+            self.win_step_detail.setText(f"{win_title}\n{win_detail}")
+            self.win_step_card.setProperty("ready", "false")
+        else:
+            self.win_step_badge.set_status("自动查找", "warning")
+            self.win_step_detail.setText("自动查找（未指定）" if "未手动指定" in win_detail else win_detail)
+            self.win_step_card.setProperty("ready", "false")
+        _repolish(self.win_step_card)
+
+        show_mock_btn = source_mode == "mock" and not win_ok
+        self.launch_mock_btn.setVisible(show_mock_btn)
+        self.launch_mock_btn.setEnabled(source_mode == "mock")
+
+        # Card 3: Plan & templates
+        config_ok = bool(readiness.get("config_ok", True))
+        template_ok = bool(readiness.get("template_ok", True))
+        custom_ok = bool(readiness.get("custom_ok", True))
+        cfg = self.controller.get_task_config()
+        plan_ready = config_ok and not (source_mode == "real" and not template_ok)
+
+        self.goto_custom_steps_btn.setVisible(False)
+        self.open_capture_btn.setVisible(False)
+        notices: list[str] = []
+
+        if not custom_ok:
+            self.plan_step_badge.set_status("缺少步骤", "warning")
+            notices.append("自定义模式尚未配置执行步骤，请先添加步骤后再启动。")
+            self.goto_custom_steps_btn.setVisible(True)
+        elif source_mode == "real" and not template_ok:
+            self.plan_step_badge.set_status("素材未就绪", "danger")
+            notices.append("[REAL] 真实模板未就绪（需先采集画面，未验收前保持阻塞）。")
+            self.open_capture_btn.setVisible(True)
+        elif cfg.stop_conditions.operator == "ALL" and cfg.stop_conditions.conditions:
+            self.plan_step_badge.set_status("高阶规则", "info")
+            notices.append(str(readiness.get("config_detail", "")))
+        else:
+            self.plan_step_badge.set_status("已就绪", "success")
+
+        if custom_ok and not (source_mode == "real" and not template_ok):
+            if cfg.mode == "gold_target" and cfg.target_gold_delta == 0:
+                notices.append("金币目标增量为 0（将持续运行至手动或停机条件触发）")
+            elif cfg.mode == "exp_target" and cfg.target_exp_delta == 0:
+                notices.append("经验目标增量为 0（将持续运行至手动或停机条件触发）")
+            battles, minutes = self._current_stop_targets_from_config()
+            if battles > 0 and minutes > 0:
+                notices.append(f"当前组合停机：最多 {battles} 局 / 运行 {minutes} 分钟")
+
+        deduped_notices: list[str] = []
+        seen_notice_keys: set[str] = set()
+        for item in notices:
+            cleaned_item = str(item or "").strip()
+            if not cleaned_item:
+                continue
+            norm_key = cleaned_item.rstrip("。")
+            if norm_key not in seen_notice_keys:
+                seen_notice_keys.add(norm_key)
+                deduped_notices.append(cleaned_item)
+
+        if deduped_notices:
+            self.plan_notice_label.setText("\n".join(deduped_notices))
+            self.plan_notice_label.setVisible(True)
+        else:
+            self.plan_notice_label.setText("")
+            self.plan_notice_label.setVisible(False)
+
+        self.plan_step_card.setProperty("ready", "true" if plan_ready else "false")
+        _repolish(self.plan_step_card)
+
+        if snap is not None:
+            self._update_action_buttons(snap, readiness)
+        return readiness
+
+    def _on_windows_refreshed(self, _windows: list[Any]) -> None:
+        self._refresh_readiness(self.controller.get_runner_snapshot())
+
     def _on_state_changed(self, snapshot: object) -> None:
         if not isinstance(snapshot, RunnerStatusSnapshot):
             return
@@ -311,7 +761,9 @@ class DashboardPage(QWidget):
             badge_text=label,
             badge_variant=variant,
         )
-        self._update_action_buttons(snapshot, lic)
+        self.status_badge.set_status(label, variant)
+        self._sync_quick_plan_combos()
+        self._refresh_readiness(snapshot)
 
     def _on_license_changed(self, summary: dict[str, Any]) -> None:
         self._license_summary = dict(summary or {})
@@ -329,17 +781,26 @@ class DashboardPage(QWidget):
         else:
             self.template_badge.set_status(f"模板未就绪 ({st['status']})", "danger")
             self.template_badge.setToolTip(
-                "真实素材模板 manifest.json 缺失或处于占位状态，请先使用 TankPilot Capture 采集并配置"
+                "真实素材模板 manifest.json 缺失或处于占位状态，请先使用素材采集工具采集真实画面"
             )
+        self._refresh_readiness(self.controller.get_runner_snapshot())
 
-    def _update_action_buttons(self, snap: RunnerStatusSnapshot, lic: dict[str, Any]) -> None:
-        valid = bool(lic.get("valid", False))
+    def _update_action_buttons(self, snap: RunnerStatusSnapshot, readiness: dict[str, Any]) -> None:
+        can_start = bool(readiness.get("can_start", False))
+        lic_ok = bool(readiness.get("license_ok", False))
+        win_ok = bool(readiness.get("window_ok", False))
+        source_mode = str(readiness.get("source_mode", "mock"))
+        template_ok = bool(readiness.get("template_ok", False))
+        blocking_reason = str(readiness.get("blocking_reason", ""))
+
+        self.stop_btn.setEnabled(snap.is_running)
+
         if snap.is_running:
             if snap.is_paused:
-                self.start_pause_btn.setText("恢复任务")
-                self.start_pause_btn.setEnabled(valid)
+                self.start_pause_btn.setText("继续任务")
+                self.start_pause_btn.setEnabled(lic_ok)
                 self.start_pause_btn.setToolTip(
-                    "恢复当前暂停的任务" if valid else "授权无效，无法恢复任务"
+                    "恢复当前暂停的任务" if lic_ok else "授权无效，无法恢复任务"
                 )
             else:
                 self.start_pause_btn.setText("暂停任务")
@@ -347,23 +808,23 @@ class DashboardPage(QWidget):
                 self.start_pause_btn.setToolTip("暂停当前运行中的任务")
         else:
             self.start_pause_btn.setText("一键启动")
-            self.start_pause_btn.setEnabled(valid)
+            self.start_pause_btn.setEnabled(can_start)
             self.start_pause_btn.setToolTip(
-                "按当前任务配置启动视觉自动化任务 (Ctrl+Shift+S)"
-                if valid
-                else f"当前未激活或授权无效 ({lic.get('code', 'UNLICENSED')})，请先在「授权管理」激活后再启动"
+                "按当前方案启动视觉自动化任务 (Ctrl+Shift+S)"
+                if can_start
+                else (blocking_reason or "当前尚未满足启动条件")
             )
 
-        tpl = self.controller.get_template_status()
         hints: list[str] = []
-        if not valid:
-            hints.append(f"启动已锁定：{lic.get('message', '未激活授权')}。")
-        if tpl["source_mode"] == "mock":
-            hints.append("当前为 [MOCK 模拟环境]，可点击「启动 Mock 游戏」进行本地闭环测试。")
-        elif not tpl["is_ready"]:
-            hints.append(
-                f"当前为 [REAL 真实环境]，但模板未就绪 ({tpl['status']})，请参考 assets/CAPTURE_CHECKLIST.md。"
-            )
+        if not can_start and blocking_reason:
+            hints.append(f"启动已锁定：{blocking_reason}。")
+        elif not win_ok:
+            hints.append("未手动绑定，启动时将自动查找目标窗口。")
+
+        if source_mode == "mock":
+            hints.append("当前为 [MOCK 模拟环境]，可用于本地闭环联调。")
+        elif not template_ok:
+            hints.append("请先点击「打开素材采集」采集真实游戏画面（参考 assets/CAPTURE_CHECKLIST.md）。")
         self.action_hint_label.setText(" ".join(hints))
 
     def _on_metrics_updated(self, sample: object) -> None:
@@ -386,9 +847,141 @@ class DashboardPage(QWidget):
             f"{sample.capture_fps:.1f} FPS",
             f"捕获 {sample.capture_latency_ms:.1f} ms · OCR {sample.ocr_latency_ms:.1f} ms · 识别 {sample.recognize_latency_ms:.1f} ms",
         )
+        self.telemetry_section.set_summary(
+            f"CPU {sample.cpu_percent:.1f}% · RSS {sample.memory_rss_mb:.0f} MB · {sample.capture_fps:.1f} FPS"
+        )
+
+    def _on_auto_find_window_clicked(self) -> None:
+        win = self.controller.auto_find_game_window()
+        if win is None:
+            self.controller.toast_requested.emit(
+                "未检测到匹配的游戏或 Mock 窗口，启动时将自动重试查找",
+                "warning",
+            )
+        else:
+            self.controller.toast_requested.emit(
+                f"已绑定目标窗口: {win.title} ({win.client_width}x{win.client_height})",
+                "success",
+            )
+        self._refresh_readiness(self.controller.get_runner_snapshot())
+
+    def _current_stop_targets_from_config(self) -> tuple[int, int]:
+        cfg = self.controller.get_task_config()
+        battles = 0
+        minutes = 0
+        for c in cfg.stop_conditions.conditions:
+            if c.type == "max_battles":
+                battles = int(c.value)
+            elif c.type == "duration_seconds":
+                minutes = max(1, int(round(int(c.value) / 60.0)))
+        return battles, minutes
+
+    def _selected_quick_stop_targets(self) -> tuple[int, int]:
+        stop_key = str(self.quick_stop_combo.currentData() or "manual")
+        for key, _label, p_bat, p_min in _QUICK_STOP_PRESETS:
+            if key == stop_key:
+                return p_bat, p_min
+        if stop_key == "custom_stop":
+            val = int(self.custom_stop_value_spin.value())
+            if self.custom_stop_type_combo.currentData() == "battles":
+                return val, 0
+            return 0, val
+        return 0, 0
+
+    def _on_quick_mode_changed(self) -> None:
+        mode = str(self.quick_mode_combo.currentData() or "comprehensive")
+        battles, minutes = self._current_stop_targets_from_config()
+        ok, msg = self.controller.quick_apply_mode_and_stop(
+            mode,
+            max_battles=battles,
+            duration_minutes=minutes,
+        )
+        if not ok:
+            self.controller.toast_requested.emit(msg, "warning")
+            self._sync_quick_plan_combos()
+        else:
+            self._refresh_readiness(self.controller.get_runner_snapshot())
+
+    def _on_quick_plan_changed(self) -> None:
+        mode = str(self.quick_mode_combo.currentData() or "comprehensive")
+        battles, minutes = self._selected_quick_stop_targets()
+        ok, msg = self.controller.quick_apply_mode_and_stop(
+            mode,
+            max_battles=battles,
+            duration_minutes=minutes,
+        )
+        if not ok:
+            self.controller.toast_requested.emit(msg, "warning")
+            self._sync_quick_plan_combos()
+        else:
+            self._refresh_readiness(self.controller.get_runner_snapshot())
+
+    def _on_quick_stop_combo_changed(self) -> None:
+        stop_key = str(self.quick_stop_combo.currentData() or "manual")
+        if stop_key == "custom_stop":
+            self.custom_stop_row.setVisible(True)
+            return
+        self.custom_stop_row.setVisible(False)
+        self._on_quick_plan_changed()
+
+    def _on_custom_stop_applied(self) -> None:
+        mode = str(self.quick_mode_combo.currentData() or "comprehensive")
+        val = int(self.custom_stop_value_spin.value())
+        if self.custom_stop_type_combo.currentData() == "battles":
+            ok, msg = self.controller.quick_apply_mode_and_stop(mode, max_battles=val, duration_minutes=0)
+        else:
+            ok, msg = self.controller.quick_apply_mode_and_stop(mode, max_battles=0, duration_minutes=val)
+        self.controller.toast_requested.emit(msg, "success" if ok else "warning")
+        if not ok:
+            self._sync_quick_plan_combos()
+        else:
+            self._refresh_readiness(self.controller.get_runner_snapshot())
+
+    def _on_paste_code_clicked(self) -> None:
+        clipboard = QApplication.clipboard()
+        text = clipboard.text().strip() if clipboard is not None else ""
+        if not text:
+            self.controller.toast_requested.emit("剪贴板为空，请先复制激活码", "warning")
+            return
+        self.quick_code_edit.setText(text)
+        self.quick_code_edit.setFocus()
+        self.controller.toast_requested.emit("已粘贴激活码，点击「立即激活」即可启用", "info")
+
+    def _on_toggle_code_visibility(self) -> None:
+        is_pw = self.quick_code_edit.echoMode() == QLineEdit.EchoMode.Password
+        self.quick_code_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if is_pw else QLineEdit.EchoMode.Password
+        )
+        self.toggle_code_vis_btn.setText("隐藏" if is_pw else "显示")
+
+    def _on_quick_activate_clicked(self) -> None:
+        if self._activating_in_flight:
+            return
+        code = self.quick_code_edit.text().strip()
+        if not code:
+            self.controller.toast_requested.emit("请输入激活码", "warning")
+            return
+        self._activating_in_flight = True
+        self.quick_activate_btn.setEnabled(False)
+        self.quick_activate_btn.setText("激活中...")
+        self.quick_code_edit.setEnabled(False)
+        self.controller.activate_license_async(code)
+
+    def _on_operation_completed(self, op_name: str, ok: bool, _message: str) -> None:
+        if op_name != "activate":
+            return
+        self._activating_in_flight = False
+        self.quick_activate_btn.setEnabled(True)
+        self.quick_activate_btn.setText("立即激活")
+        self.quick_code_edit.setEnabled(True)
+        if ok:
+            self.quick_code_edit.clear()
 
     def _on_start_pause_clicked(self) -> None:
         self.controller.toggle_start_pause()
+
+    def _on_stop_clicked(self) -> None:
+        self.controller.stop_task("dashboard_stop")
 
     def _on_emergency_stop_clicked(self) -> None:
         self.controller.emergency_stop("dashboard_emergency_stop")

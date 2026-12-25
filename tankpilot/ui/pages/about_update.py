@@ -1,4 +1,4 @@
-"""About & Update page: version info, SmartScreen notice, EULA viewer, Ed25519 update workflow."""
+"""About & Update page: action-first version/updates/EULA + compact collapsible notices."""
 
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ from tankpilot import BUILD_CHANNEL, VERSION_CODE, __version__
 from tankpilot.licensing.terms_service import TermsDocument
 from tankpilot.licensing.updater import StagedUpdate, UpdateManifest
 from tankpilot.ui.viewmodels import TankPilotController
-from tankpilot.ui.widgets.common import Card, ConfirmDialog, StatusBadge
+from tankpilot.ui.widgets import Card, CollapsibleSection, ConfirmDialog, StatusBadge
 
 
 class AboutUpdatePage(QWidget):
-    """关于与更新页：版本说明、SmartScreen 提示、条款回看与 Ed25519 验签安全更新。"""
+    """关于与更新页：版本状态与安全更新、用户协议前置，SmartScreen 与采集清单紧凑折叠收纳。"""
 
     def __init__(
         self,
@@ -59,69 +59,24 @@ class AboutUpdatePage(QWidget):
         root.setSpacing(14)
         scroll.setWidget(container)
 
-        # 1. App Info & SmartScreen / Capture Checklist
-        info_card = Card("版本信息与安全声明", "便携与安装版均不含自启服务或强制后台常驻")
-        info_form = QFormLayout()
-        info_form.setSpacing(8)
-
-        self.version_label = QLabel(f"v{__version__} (Version Code: {VERSION_CODE})")
-        self.version_label.setObjectName("MonoLabel")
-        self.channel_label = QLabel("")
-        self.channel_label.setObjectName("MonoLabel")
-
-        self.smartscreen_label = QLabel(
-            "当前测试/便携构建未购买商业 EV/OV 代码签名证书，Windows SmartScreen 首次启动可能出现未知发布者提示；"
-            "请核对随包提供的 SHA256SUMS.txt 与 Ed25519 更新清单签名。"
-        )
-        self.smartscreen_label.setObjectName("MutedLabel")
-        self.smartscreen_label.setWordWrap(True)
-
-        self.checklist_label = QLabel(
-            "真实客户端接入请阅读 assets/CAPTURE_CHECKLIST.md 与 assets/templates/real/schema_readme.md，"
-            "使用 TankPilot Capture 在 1920x1080 / 2560x1440 / 3840x2160 窗口化或无边框模式下采集。"
-        )
-        self.checklist_label.setObjectName("MutedLabel")
-        self.checklist_label.setWordWrap(True)
-
-        info_form.addRow("当前版本:", self.version_label)
-        info_form.addRow("构建与渠道:", self.channel_label)
-        info_form.addRow("SmartScreen 说明:", self.smartscreen_label)
-        info_form.addRow("真实素材清单:", self.checklist_label)
-        info_card.body_layout().addLayout(info_form)
-        root.addWidget(info_card)
-
-        # 2. Terms / EULA Card
-        terms_card = Card("用户服务协议与免责声明", "仅以纯文本展示并校验 Ed25519 签名与 SHA-256，绝不执行远程 HTML/JS")
-        if terms_card.header_layout is not None:
-            self.terms_badge = StatusBadge("内置默认条款", "warning")
-            terms_card.header_layout.addWidget(self.terms_badge)
-
-        self.terms_summary_label = QLabel("")
-        self.terms_summary_label.setObjectName("MonoLabel")
-        self.terms_summary_label.setWordWrap(True)
-        terms_card.body_layout().addWidget(self.terms_summary_label)
-
-        t_btn_row = QHBoxLayout()
-        t_btn_row.setSpacing(10)
-        self.view_terms_btn = QPushButton("查看完整条款")
-        self.view_terms_btn.clicked.connect(self._on_view_full_terms)
-        t_btn_row.addWidget(self.view_terms_btn)
-
-        self.refresh_terms_btn = QPushButton("刷新远端条款")
-        self.refresh_terms_btn.clicked.connect(self.controller.refresh_terms_async)
-        t_btn_row.addWidget(self.refresh_terms_btn)
-        t_btn_row.addStretch(1)
-        terms_card.body_layout().addLayout(t_btn_row)
-        root.addWidget(terms_card)
-
-        # 3. Ed25519 Update Workflow Card
+        # 1. Version Status & Ed25519 Update Workflow (Action-First at Top)
         upd_card = Card(
-            "软件安全更新 (Ed25519 验签 + 15 秒健康检查回滚)",
-            "严禁静默更新或版本降级；更新前需完成签名、SHA-256 校验并由您手动确认",
+            "版本信息与安全更新",
+            "严禁静默更新或版本降级；更新前需完成 Ed25519 验签与 SHA-256 校验，15 秒健康检查失败自动回滚",
         )
         if upd_card.header_layout is not None:
             self.update_badge = StatusBadge("未检查", "neutral")
             upd_card.header_layout.addWidget(self.update_badge)
+
+        ver_form = QFormLayout()
+        ver_form.setSpacing(6)
+        self.version_label = QLabel(f"v{__version__} (Version Code: {VERSION_CODE})")
+        self.version_label.setObjectName("MonoLabel")
+        self.channel_label = QLabel("")
+        self.channel_label.setObjectName("MonoLabel")
+        ver_form.addRow("当前版本:", self.version_label)
+        ver_form.addRow("构建与渠道:", self.channel_label)
+        upd_card.body_layout().addLayout(ver_form)
 
         u_btn_row = QHBoxLayout()
         u_btn_row.setSpacing(10)
@@ -152,11 +107,64 @@ class AboutUpdatePage(QWidget):
 
         self.changelog_edit = QPlainTextEdit()
         self.changelog_edit.setReadOnly(True)
-        self.changelog_edit.setMaximumHeight(160)
+        self.changelog_edit.setMaximumHeight(150)
         self.changelog_edit.setFont(QFont("Microsoft YaHei UI", 9))
         self.changelog_edit.setPlaceholderText("检查更新后将在此显示远端版本与更新日志（纯文本安全显示）")
         upd_card.body_layout().addWidget(self.changelog_edit)
-        root.addWidget(upd_card, 1)
+        root.addWidget(upd_card)
+
+        # 2. Terms / EULA Card
+        terms_card = Card("用户服务协议与免责声明", "仅以纯文本展示并校验 Ed25519 签名与 SHA-256，绝不执行远程 HTML/JS")
+        if terms_card.header_layout is not None:
+            self.terms_badge = StatusBadge("内置默认条款", "warning")
+            terms_card.header_layout.addWidget(self.terms_badge)
+
+        self.terms_summary_label = QLabel("")
+        self.terms_summary_label.setObjectName("MonoLabel")
+        self.terms_summary_label.setWordWrap(True)
+        terms_card.body_layout().addWidget(self.terms_summary_label)
+
+        t_btn_row = QHBoxLayout()
+        t_btn_row.setSpacing(10)
+        self.view_terms_btn = QPushButton("查看用户协议")
+        self.view_terms_btn.clicked.connect(self._on_view_full_terms)
+        t_btn_row.addWidget(self.view_terms_btn)
+
+        self.refresh_terms_btn = QPushButton("刷新远端条款")
+        self.refresh_terms_btn.clicked.connect(self.controller.refresh_terms_async)
+        t_btn_row.addWidget(self.refresh_terms_btn)
+        t_btn_row.addStretch(1)
+        terms_card.body_layout().addLayout(t_btn_row)
+        root.addWidget(terms_card)
+
+        # 3. Compact Collapsible Guidance: SmartScreen & Real Capture Checklist
+        self.guidance_section = CollapsibleSection(
+            "SmartScreen 说明与真实素材采集指引",
+            "便携与安装版均不含自启服务或强制后台常驻；展开查看签名校验与采集规范",
+            expanded=False,
+        )
+        info_form = QFormLayout()
+        info_form.setSpacing(8)
+
+        self.smartscreen_label = QLabel(
+            "当前测试/便携构建未购买商业 EV/OV 代码签名证书，Windows SmartScreen 首次启动可能出现未知发布者提示；"
+            "请核对随包提供的 SHA256SUMS.txt 与 Ed25519 更新清单签名。"
+        )
+        self.smartscreen_label.setObjectName("MutedLabel")
+        self.smartscreen_label.setWordWrap(True)
+
+        self.checklist_label = QLabel(
+            "真实客户端接入请阅读 assets/CAPTURE_CHECKLIST.md 与 assets/templates/real/schema_readme.md，"
+            "使用 TankPilot Capture 在 1920x1080 / 2560x1440 / 3840x2160 窗口化或无边框模式下采集。"
+        )
+        self.checklist_label.setObjectName("MutedLabel")
+        self.checklist_label.setWordWrap(True)
+
+        info_form.addRow("SmartScreen 说明:", self.smartscreen_label)
+        info_form.addRow("真实素材清单:", self.checklist_label)
+        self.guidance_section.body_layout().addLayout(info_form)
+        root.addWidget(self.guidance_section)
+        root.addStretch(1)
 
     def _connect_signals(self) -> None:
         self.controller.terms_loaded.connect(self._apply_terms_doc)

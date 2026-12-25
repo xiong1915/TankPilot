@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from tankpilot.core.crypto import get_default_server_url
 from tankpilot.core.paths import get_paths
 
 ThemeMode = Literal["dark", "light"]
@@ -80,9 +81,7 @@ class AppConfig:
     log_backup_count: int = 5
     log_retention_days: int = 14
     log_level: str = "INFO"
-    server_url: str = field(
-        default_factory=lambda: os.environ.get("TANKPILOT_API_BASE_URL", "http://127.0.0.1:8787")
-    )
+    server_url: str = field(default_factory=get_default_server_url)
     update_channel: UpdateChannel = "stable"
     source_mode: SourceMode = "mock"
     active_preset: str = "default"

@@ -1,4 +1,4 @@
-"""Run Control page: window picker, run controls, live FSM telemetry, and diagnostic screenshots."""
+"""Run Control page: window picker, run controls, plain-Chinese live progress, and collapsible diagnostics."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from tankpilot.ui.viewmodels import TankPilotController
 from tankpilot.ui.widgets.common import (
     BadgeVariant,
     Card,
+    CollapsibleSection,
     EmptyStateWidget,
     SourceModeBadge,
     StatusBadge,
@@ -52,9 +53,48 @@ _STATE_MAP: dict[str, tuple[str, BadgeVariant]] = {
     "FAULTED": ("异常故障", "danger"),
 }
 
+_MODE_LABELS: dict[str, str] = {
+    "comprehensive": "综合托管",
+    "gold_target": "金币目标",
+    "exp_target": "经验目标",
+    "daily_tasks": "日常任务",
+    "custom": "自定义流程",
+}
+
+_SCENE_LABELS: dict[str, str] = {
+    "UNKNOWN": "等待识别",
+    "LOBBY": "游戏大厅",
+    "MODE_SELECT": "模式选择",
+    "MATCHMAKING": "匹配等待",
+    "LOADING": "加载中",
+    "IN_BATTLE": "战斗画面",
+    "BATTLE_SETTLEMENT": "战后结算",
+    "REWARDS": "奖励领取",
+    "POPUP": "提示弹窗",
+}
+
+_STOP_TYPE_LABELS: dict[str, str] = {
+    "duration_seconds": "运行时长",
+    "max_battles": "最多局数",
+    "gold_delta": "金币增量",
+    "exp_delta": "经验增量",
+    "tasks_completed": "完成任务",
+    "end_time_hhmm": "定时结束",
+}
+
+
+def _format_stop_condition(ctype: str, value: Any) -> str:
+    label = _STOP_TYPE_LABELS.get(ctype, ctype)
+    if ctype == "duration_seconds":
+        mins = max(1, int(round(int(value) / 60.0)))
+        return f"{label} {mins} 分钟"
+    if ctype == "max_battles":
+        return f"{label} {value} 局"
+    return f"{label} {value}"
+
 
 class RunControlPage(QWidget):
-    """运行控制页：窗口绑定、启停与紧急停止、实时状态遥测与异常诊断截图列表。"""
+    """运行详情与控制页：实时状态、窗口选择与可折叠技术诊断。"""
 
     def __init__(
         self,
@@ -83,53 +123,11 @@ class RunControlPage(QWidget):
         container = QWidget()
         root = QVBoxLayout(container)
         root.setContentsMargins(2, 2, 6, 16)
-        root.setSpacing(14)
+        root.setSpacing(12)
         scroll.setWidget(container)
 
-        # 1. Window picker card
-        win_card = Card("目标窗口绑定", "选择《巅峰坦克》或 Mock 游戏窗口；支持 Per-Monitor V2 DPI 与 UIPI 检测")
-        pick_row = QHBoxLayout()
-        pick_row.setSpacing(8)
-        self.window_combo = QComboBox()
-        self.window_combo.currentIndexChanged.connect(self._on_window_selected)
-        pick_row.addWidget(self.window_combo, 1)
-
-        self.refresh_windows_btn = QPushButton("刷新窗口")
-        self.refresh_windows_btn.clicked.connect(self._on_refresh_windows_clicked)
-        pick_row.addWidget(self.refresh_windows_btn)
-
-        self.auto_find_btn = QPushButton("自动查找游戏窗口")
-        self.auto_find_btn.clicked.connect(self._on_auto_find_clicked)
-        pick_row.addWidget(self.auto_find_btn)
-
-        self.launch_mock_btn = QPushButton("启动 Mock 游戏")
-        self.launch_mock_btn.clicked.connect(self.controller.launch_mock_game)
-        pick_row.addWidget(self.launch_mock_btn)
-
-        self.launch_capture_btn = QPushButton("启动 TankPilot Capture")
-        self.launch_capture_btn.clicked.connect(self.controller.launch_capture_tool)
-        pick_row.addWidget(self.launch_capture_btn)
-        win_card.body_layout().addLayout(pick_row)
-
-        info_grid = QGridLayout()
-        info_grid.setSpacing(8)
-        self.hwnd_label = QLabel("HWND: 未绑定（自动匹配）")
-        self.res_label = QLabel("客户区分辨率: 不可用")
-        self.dpi_label = QLabel("DPI / 缩放: 不可用")
-        self.backend_label = QLabel(f"捕获后端: {self.controller.app_config.capture_backend}")
-        self.uipi_label = QLabel("UIPI 权限状态: 未知")
-        for lbl in (self.hwnd_label, self.res_label, self.dpi_label, self.backend_label, self.uipi_label):
-            lbl.setObjectName("MonoLabel")
-        info_grid.addWidget(self.hwnd_label, 0, 0)
-        info_grid.addWidget(self.res_label, 0, 1)
-        info_grid.addWidget(self.dpi_label, 0, 2)
-        info_grid.addWidget(self.backend_label, 1, 0)
-        info_grid.addWidget(self.uipi_label, 1, 1, 1, 2)
-        win_card.body_layout().addLayout(info_grid)
-        root.addWidget(win_card)
-
-        # 2. Primary Run Controls Card
-        ctrl_card = Card("任务运行控制", "所有启动操作均经过 Fail-Closed 授权门禁校验")
+        # 1. Primary Run Controls + Plain-Chinese Live Progress
+        ctrl_card = Card("实时运行控制", "所有启动操作均经过授权与安全门禁校验")
         if ctrl_card.header_layout is not None:
             self.source_badge = SourceModeBadge(self.controller.get_source_mode())
             ctrl_card.header_layout.addWidget(self.source_badge)
@@ -137,7 +135,7 @@ class RunControlPage(QWidget):
             ctrl_card.header_layout.addWidget(self.fsm_badge)
 
         ctrl_row = QHBoxLayout()
-        ctrl_row.setSpacing(10)
+        ctrl_row.setSpacing(8)
 
         self.start_btn = QPushButton("启动任务")
         self.start_btn.setObjectName("PrimaryButton")
@@ -174,34 +172,104 @@ class RunControlPage(QWidget):
         self.control_hint_label.setObjectName("MutedLabel")
         self.control_hint_label.setWordWrap(True)
         ctrl_card.body_layout().addWidget(self.control_hint_label)
-        root.addWidget(ctrl_card)
 
-        # 3. Live FSM, Progress, Stop Conditions & Telemetry
-        live_card = Card("实时状态与性能遥测", "FSM 状态、当前模式进度、激活停止条件与真实资源占用")
         live_grid = QGridLayout()
-        live_grid.setSpacing(10)
-
-        self.mode_label = QLabel("当前模式: -")
-        self.scene_label = QLabel("当前识别场景: UNKNOWN (0.00)")
-        self.progress_label = QLabel("对局: 0 场 (胜 0 / 负 0) · 金币 +0 · 经验 +0 · 任务 0")
+        live_grid.setSpacing(8)
+        self.mode_label = QLabel("当前方案: -")
+        self.scene_label = QLabel("当前画面阶段: 等待识别 (0.00)")
         self.duration_label = QLabel("运行时长: 00:00:00")
-        self.stop_cond_label = QLabel("激活停止条件: 无")
+        self.progress_label = QLabel("对局进度: 0 场 (胜 0 / 负 0) · 金币 +0 · 经验 +0 · 任务 0")
+        self.progress_label.setWordWrap(True)
+        self.stop_cond_label = QLabel("停机条件: 不限")
+        self.stop_cond_label.setObjectName("MutedLabel")
         self.stop_cond_label.setWordWrap(True)
-        self.telemetry_label = QLabel("CPU: 不可用 | RSS: 不可用 | GPU: 不可用 | FPS: 不可用 | OCR: 不可用")
-        self.telemetry_label.setObjectName("MonoLabel")
-        self.telemetry_label.setWordWrap(True)
 
         live_grid.addWidget(self.mode_label, 0, 0)
         live_grid.addWidget(self.scene_label, 0, 1)
         live_grid.addWidget(self.duration_label, 0, 2)
         live_grid.addWidget(self.progress_label, 1, 0, 1, 3)
         live_grid.addWidget(self.stop_cond_label, 2, 0, 1, 3)
-        live_grid.addWidget(self.telemetry_label, 3, 0, 1, 3)
-        live_card.body_layout().addLayout(live_grid)
-        root.addWidget(live_card)
+        ctrl_card.body_layout().addLayout(live_grid)
+        root.addWidget(ctrl_card)
 
-        # 4. Diagnostic Screenshots List
-        diag_card = Card("最近异常诊断与截图", "仅在异常暂停或故障停止且开启诊断截图时落盘，受本地配额限制")
+        # 2. Target Window Binding Card
+        win_card = Card("目标窗口选择", "选择《巅峰坦克》或 Mock 游戏窗口；未指定时启动会自动查找")
+        pick_row = QHBoxLayout()
+        pick_row.setSpacing(8)
+        self.window_combo = QComboBox()
+        self.window_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.window_combo.setMinimumContentsLength(22)
+        self.window_combo.currentIndexChanged.connect(self._on_window_selected)
+        pick_row.addWidget(self.window_combo, 1)
+
+        self.refresh_windows_btn = QPushButton("刷新窗口")
+        self.refresh_windows_btn.clicked.connect(self._on_refresh_windows_clicked)
+        pick_row.addWidget(self.refresh_windows_btn)
+
+        self.auto_find_btn = QPushButton("自动查找游戏窗口")
+        self.auto_find_btn.setObjectName("PrimaryButton")
+        self.auto_find_btn.clicked.connect(self._on_auto_find_clicked)
+        pick_row.addWidget(self.auto_find_btn)
+        win_card.body_layout().addLayout(pick_row)
+
+        tools_row = QHBoxLayout()
+        tools_row.setSpacing(8)
+        self.window_summary_label = QLabel("当前绑定：自动查找（未指定特定窗口）")
+        self.window_summary_label.setObjectName("MutedLabel")
+        self.window_summary_label.setWordWrap(True)
+        tools_row.addWidget(self.window_summary_label, 1)
+
+        self.launch_mock_btn = QPushButton("启动 Mock 游戏")
+        self.launch_mock_btn.clicked.connect(self.controller.launch_mock_game)
+        tools_row.addWidget(self.launch_mock_btn)
+
+        self.launch_capture_btn = QPushButton("启动 TankPilot Capture")
+        self.launch_capture_btn.clicked.connect(self.controller.launch_capture_tool)
+        tools_row.addWidget(self.launch_capture_btn)
+        win_card.body_layout().addLayout(tools_row)
+        root.addWidget(win_card)
+
+        # 3. Collapsible Window Technical Diagnostics (HWND / DPI / UIPI / Backend)
+        self.window_tech_section = CollapsibleSection(
+            "窗口底层技术参数（HWND / DPI / UIPI / 捕获后端）",
+            "排障时展开查看窗口句柄、DPI 缩放与权限隔离状态",
+            expanded=False,
+        )
+        info_grid = QGridLayout()
+        info_grid.setSpacing(8)
+        self.hwnd_label = QLabel("HWND: 未绑定（自动匹配）")
+        self.res_label = QLabel("客户区分辨率: 不可用")
+        self.dpi_label = QLabel("DPI / 缩放: 不可用")
+        self.backend_label = QLabel(f"捕获后端: {self.controller.app_config.capture_backend}")
+        self.uipi_label = QLabel("UIPI 权限状态: 未知")
+        for lbl in (self.hwnd_label, self.res_label, self.dpi_label, self.backend_label, self.uipi_label):
+            lbl.setObjectName("MonoLabel")
+        info_grid.addWidget(self.hwnd_label, 0, 0)
+        info_grid.addWidget(self.res_label, 0, 1)
+        info_grid.addWidget(self.dpi_label, 0, 2)
+        info_grid.addWidget(self.backend_label, 1, 0)
+        info_grid.addWidget(self.uipi_label, 1, 1, 1, 2)
+        self.window_tech_section.body_layout().addLayout(info_grid)
+        root.addWidget(self.window_tech_section)
+
+        # 4. Collapsible Performance Telemetry
+        self.telemetry_section = CollapsibleSection(
+            "实时性能遥测（CPU / 内存 / GPU / OCR 延迟）",
+            "采样数据来自真实系统接口，不可用时绝不伪造",
+            expanded=False,
+        )
+        self.telemetry_label = QLabel("CPU: 不可用 | RSS: 不可用 | GPU: 不可用 | FPS: 不可用 | OCR: 不可用")
+        self.telemetry_label.setObjectName("MonoLabel")
+        self.telemetry_label.setWordWrap(True)
+        self.telemetry_section.body_layout().addWidget(self.telemetry_label)
+        root.addWidget(self.telemetry_section)
+
+        # 5. Collapsible Diagnostic Screenshots List
+        self.diag_section = CollapsibleSection(
+            "异常诊断记录与截图",
+            "仅在异常暂停或故障停止且开启诊断截图时落盘，受本地配额限制",
+            expanded=False,
+        )
         self.diag_table = QTableWidget(0, 5)
         self.diag_table.setHorizontalHeaderLabels(["时间", "错误码", "诊断信息", "截图路径", "大小"])
         self.diag_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -212,14 +280,15 @@ class RunControlPage(QWidget):
         hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        diag_card.body_layout().addWidget(self.diag_table)
+        self.diag_section.body_layout().addWidget(self.diag_table)
 
         self.diag_empty = EmptyStateWidget(
             "暂无数据",
             "尚未产生任何异常诊断记录或故障截图。",
         )
-        diag_card.body_layout().addWidget(self.diag_empty)
-        root.addWidget(diag_card, 1)
+        self.diag_section.body_layout().addWidget(self.diag_empty)
+        root.addWidget(self.diag_section)
+        root.addStretch(1)
 
     def _connect_signals(self) -> None:
         self.controller.windows_refreshed.connect(self._on_windows_refreshed)
@@ -261,9 +330,7 @@ class RunControlPage(QWidget):
         if win is None:
             self.controller.toast_requested.emit("未自动检测到匹配的游戏或 Mock 窗口", "warning")
             return
-        self._on_windows_refreshed(
-            self.controller.get_cached_windows() or [win]
-        )
+        self._on_windows_refreshed(self.controller.get_cached_windows() or [win])
         idx = self.window_combo.findData(win.hwnd)
         if idx >= 0:
             self.window_combo.setCurrentIndex(idx)
@@ -300,12 +367,20 @@ class RunControlPage(QWidget):
     def _apply_window_info(self, win: WindowInfo | None) -> None:
         if win is None:
             hwnd = self.controller.get_selected_hwnd()
+            self.window_summary_label.setText(
+                f"当前绑定：HWND {hwnd}" if hwnd > 0 else "当前绑定：自动查找（未指定特定窗口）"
+            )
             self.hwnd_label.setText(f"HWND: {hwnd if hwnd > 0 else '自动匹配'}")
             self.res_label.setText("客户区分辨率: 不可用")
             self.dpi_label.setText("DPI / 缩放: 不可用")
             self.uipi_label.setText("UIPI 权限状态: 待检测")
+            self.window_tech_section.set_summary("自动匹配")
             return
 
+        uipi_txt = "权限正常" if win.uipi_accessible else "权限受限"
+        self.window_summary_label.setText(
+            f"当前绑定：{win.title} ({win.client_width}x{win.client_height} · {uipi_txt})"
+        )
         self.hwnd_label.setText(f"HWND: {win.hwnd} ({win.process_name})")
         self.res_label.setText(f"客户区分辨率: {win.client_width}x{win.client_height}")
         self.dpi_label.setText(f"DPI / 缩放: {win.dpi} ({win.scaling * 100:.0f}%)")
@@ -313,14 +388,18 @@ class RunControlPage(QWidget):
             self.uipi_label.setText("UIPI 权限状态: 可正常发送输入")
         else:
             self.uipi_label.setText(f"UIPI 受限: {win.uipi_error}")
+        self.window_tech_section.set_summary(
+            f"HWND {win.hwnd} · {win.client_width}x{win.client_height} · {uipi_txt}"
+        )
 
     def _refresh_stop_conditions_text(self) -> None:
         sc = self.controller.get_task_config().stop_conditions
         if not sc.conditions:
-            self.stop_cond_label.setText("激活停止条件: 未配置（将持续运行直到手动停止或模式达成）")
+            self.stop_cond_label.setText("停机条件: 不限（持续运行直到手动停止或达成模式目标）")
         else:
-            parts = [f"{c.type}={c.value}" for c in sc.conditions]
-            self.stop_cond_label.setText(f"激活停止条件 ({sc.operator}): " + " ; ".join(parts))
+            op_label = "满足全部" if sc.operator == "ALL" else "满足任一"
+            parts = [_format_stop_condition(c.type, c.value) for c in sc.conditions]
+            self.stop_cond_label.setText(f"停机条件（{op_label}）: " + "；".join(parts))
 
     def _on_state_changed(self, snapshot: object) -> None:
         if not isinstance(snapshot, RunnerStatusSnapshot):
@@ -330,18 +409,19 @@ class RunControlPage(QWidget):
             label = f"定时等待 ({int(snapshot.scheduled_remaining_s)}s)"
             variant = "info"
         self.fsm_badge.set_status(label, variant)
-        self.mode_label.setText(f"当前模式: {snapshot.mode}")
+        self.mode_label.setText(f"当前方案: {_MODE_LABELS.get(snapshot.mode, snapshot.mode)}")
+        scene_cn = _SCENE_LABELS.get(snapshot.current_scene, snapshot.current_scene)
         self.scene_label.setText(
-            f"当前识别场景: {snapshot.current_scene} ({snapshot.scene_confidence:.2f})"
+            f"当前画面阶段: {scene_cn} ({snapshot.scene_confidence:.2f})"
         )
         self.progress_label.setText(
-            f"对局: {snapshot.battles_total} 场 (胜 {snapshot.battles_win} / 负 {snapshot.battles_loss}) · "
+            f"对局进度: {snapshot.battles_total} 场 (胜 {snapshot.battles_win} / 负 {snapshot.battles_loss}) · "
             f"金币 {snapshot.gold_delta:+d} · 经验 {snapshot.exp_delta:+d} · 任务 {snapshot.tasks_completed}"
         )
         total = max(0, int(round(snapshot.duration_seconds)))
         h, rem = divmod(total, 3600)
         m, s = divmod(rem, 60)
-        self.duration_label.setText(f"运行时长: {h:02d}:{m:02d}:{s:02d} (目标 {snapshot.target_fps:.1f} FPS)")
+        self.duration_label.setText(f"运行时长: {h:02d}:{m:02d}:{s:02d}")
         self._refresh_stop_conditions_text()
         self._update_controls(snapshot)
 
@@ -387,12 +467,16 @@ class RunControlPage(QWidget):
             f"GPU: {gpu_str} | 捕获 FPS: {sample.capture_fps:.1f} | "
             f"OCR 延迟: {sample.ocr_latency_ms:.1f} ms | 识别: {sample.recognize_latency_ms:.1f} ms"
         )
+        self.telemetry_section.set_summary(
+            f"CPU {sample.cpu_percent:.1f}% · RSS {sample.memory_rss_mb:.0f} MB · {sample.capture_fps:.1f} FPS"
+        )
 
     def _refresh_diagnostics(self) -> None:
         records = self.controller.list_diagnostic_records(limit=30)
         has_rows = len(records) > 0
         self.diag_table.setVisible(has_rows)
         self.diag_empty.setVisible(not has_rows)
+        self.diag_section.set_summary(f"{len(records)} 条记录" if has_rows else "无异常")
         if not has_rows:
             self.diag_table.setRowCount(0)
             return

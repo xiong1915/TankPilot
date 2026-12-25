@@ -78,6 +78,9 @@ datas = [
     (str(ROOT_DIR / "assets" / "icons"), "assets/icons"),
     (str(ROOT_DIR / "assets" / "templates"), "assets/templates"),
 ]
+PROD_PUBLIC_KEYS = ROOT_DIR / "assets" / "public_keys_prod.json"
+if PROD_PUBLIC_KEYS.is_file():
+    datas.append((str(PROD_PUBLIC_KEYS), "assets"))
 datas += collect_data_files("winrt", includes=["**/*.pywinrt"])
 datas += collect_data_files("certifi")
 

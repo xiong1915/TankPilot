@@ -24,6 +24,7 @@ diagnostics/
 .env.*
 !.env.example
 .dev_keys/
+.prod_keys/
 .dev.vars
 *.pem
 *.key

@@ -120,7 +120,7 @@ onMounted(async () => {
 
       <div v-if="metricsLoading" class="empty-state">加载中...</div>
       <div v-else-if="metrics.length === 0" class="empty-state">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -132,12 +132,12 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="(m, idx) in metrics" :key="`${m.bucket_hour}-${m.route}-${m.status_code}-${idx}`">
-              <td class="mono tabular-nums">{{ m.bucket_hour }}</td>
-              <td class="mono">{{ m.route }}</td>
-              <td>
+              <td data-label="小时分桶" class="mono tabular-nums">{{ m.bucket_hour }}</td>
+              <td data-label="路由" class="mono">{{ m.route }}</td>
+              <td data-label="状态码">
                 <span :class="statusBadgeClass(m.status_code)" class="tabular-nums">{{ m.status_code }}</span>
               </td>
-              <td class="tabular-nums">{{ m.count }}</td>
+              <td data-label="调用次数" class="tabular-nums">{{ m.count }}</td>
             </tr>
           </tbody>
         </table>
@@ -170,7 +170,7 @@ onMounted(async () => {
       <div v-if="logsError" class="alert alert-danger" style="margin-bottom: 12px">{{ logsError }}</div>
       <div v-if="logsLoading" class="empty-state">加载中...</div>
       <div v-else-if="logs.length === 0" class="empty-state">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -183,16 +183,16 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="log in logs" :key="log.id">
-              <td class="tabular-nums">{{ formatDateTime(log.created_at) }}</td>
-              <td>
+              <td data-label="时间" class="tabular-nums">{{ formatDateTime(log.created_at) }}</td>
+              <td data-label="操作主体">
                 <span class="badge badge-neutral">{{ log.actor_type }}</span>
                 <span class="mono" style="margin-left: 6px; color: var(--text-secondary)">
                   {{ log.actor_id.slice(0, 10) }}
                 </span>
               </td>
-              <td class="mono">{{ log.action }}</td>
-              <td class="mono">{{ log.target_type }}:{{ log.target_id.slice(0, 10) }}</td>
-              <td class="mono" style="max-width: 380px; word-break: break-all; color: var(--text-secondary)">
+              <td data-label="动作" class="mono">{{ log.action }}</td>
+              <td data-label="目标对象" class="mono">{{ log.target_type }}:{{ log.target_id.slice(0, 10) }}</td>
+              <td data-label="脱敏详情" class="mono" style="max-width: 380px; word-break: break-all; color: var(--text-secondary)">
                 {{ log.detail_json }}
               </td>
             </tr>

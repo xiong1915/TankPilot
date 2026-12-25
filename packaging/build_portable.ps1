@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds TankPilot PyInstaller --onedir packages, portable ZIPs, admin-web dist,
     update_manifest.json, SHA256SUMS.txt, and assembles D:\TankPilot\release.
@@ -88,7 +88,7 @@ import sys
 from pathlib import Path
 
 prohibited_names = ("yolo", "ultralytics", "onnxruntime", "torch", "tensorrt", "cudart", "cublas", "cudnn")
-secret_names = (".dev_keys", "dev_keys.json", "worker.dev.vars", ".dev.vars", ".env")
+secret_names = (".dev_keys", ".prod_keys", "dev_keys.json", "prod_keys.json", "worker.dev.vars", "worker_secrets_bulk.json", "seed_prod.sql", ".dev.vars", ".env")
 forbidden_json_keys = (
     "private_pkcs8",
     "private_pkcs8_b64",
@@ -112,18 +112,19 @@ for dist_root in [Path(p) for p in sys.argv[1:]]:
     pub_dev = dist_root / "_internal" / "assets" / "public_keys_dev.json"
     if dist_root.name == "TankPilot" and not pub_dev.is_file():
         raise SystemExit(f"MISSING_PUBLIC_KEYS: {pub_dev}")
-    if pub_dev.is_file():
-        data = json.loads(pub_dev.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise SystemExit(f"INVALID_PUBLIC_KEYS_JSON: {pub_dev}")
-        lowered_keys = {str(k).lower() for k in data.keys()}
-        for bad_k in forbidden_json_keys:
-            if bad_k in lowered_keys or any("private" in k or "hmac" in k or "secret" in k for k in lowered_keys):
-                raise SystemExit(f"PROHIBITED_PRIVATE_KEY_IN_BUNDLE: {pub_dev} ({sorted(lowered_keys)})")
-        for req_pub in ("license_public_key_b64", "update_public_key_b64", "terms_public_key_b64"):
-            if not str(data.get(req_pub, "")).strip():
-                raise SystemExit(f"MISSING_PUBLIC_KEY_FIELD: {req_pub} in {pub_dev}")
-print("Dist audit PASSED: zero prohibited ML/CUDA deps, zero private/HMAC/admin secrets, public_keys_dev.json verified.")
+    for pub_file in (pub_dev, dist_root / "_internal" / "assets" / "public_keys_prod.json"):
+        if pub_file.is_file():
+            data = json.loads(pub_file.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise SystemExit(f"INVALID_PUBLIC_KEYS_JSON: {pub_file}")
+            lowered_keys = {str(k).lower() for k in data.keys()}
+            for bad_k in forbidden_json_keys:
+                if bad_k in lowered_keys or any("private" in k or "hmac" in k or "secret" in k for k in lowered_keys):
+                    raise SystemExit(f"PROHIBITED_PRIVATE_KEY_IN_BUNDLE: {pub_file} ({sorted(lowered_keys)})")
+            for req_pub in ("license_public_key_b64", "update_public_key_b64", "terms_public_key_b64"):
+                if not str(data.get(req_pub, "")).strip():
+                    raise SystemExit(f"MISSING_PUBLIC_KEY_FIELD: {req_pub} in {pub_file}")
+print("Dist audit PASSED: zero prohibited ML/CUDA deps, zero private/HMAC/admin secrets, public keys verified.")
 '@
 Invoke-TempPython -Code $AuditScript -Arguments @($AppDistDir, $CaptureDistDir)
 
@@ -223,7 +224,7 @@ repo = Path(sys.argv[1]).resolve()
 out_zip = Path(sys.argv[2]).resolve()
 
 exclude_dirs = {
-    ".venv", "node_modules", ".dev_keys", "dist", "build", "release",
+    ".venv", "node_modules", ".dev_keys", ".prod_keys", "dist", "build", "release",
     "logs", "diagnostics", ".wrangler", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".git"
 }
 exclude_files = {".env", ".dev.vars"}

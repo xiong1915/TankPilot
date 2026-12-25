@@ -169,6 +169,28 @@ QMainWindow, QDialog, QWidget#RootWidget, QWidget#DialogRoot {{
     font-size: 13px;
 }}
 
+QStackedWidget, QStackedWidget > QWidget {{
+    background-color: {t.bg_app};
+}}
+
+QFrame#Card QStackedWidget, QFrame#Card QStackedWidget > QWidget,
+QFrame#ElevatedCard QStackedWidget, QFrame#ElevatedCard QStackedWidget > QWidget {{
+    background-color: transparent;
+}}
+
+QScrollArea {{
+    border: none;
+    background-color: {t.bg_app};
+}}
+
+QScrollArea > QWidget > QWidget {{
+    background-color: {t.bg_app};
+}}
+
+QTabWidget > QStackedWidget, QTabWidget > QStackedWidget > QWidget {{
+    background-color: {t.bg_surface};
+}}
+
 QWidget {{
     color: {t.text_primary};
     font-family: {FONT_FAMILY};
@@ -332,6 +354,23 @@ QPushButton#GhostButton:hover {{
     color: {t.text_primary};
 }}
 
+QPushButton#QuickChipButton {{
+    background-color: {t.bg_elevated};
+    color: {t.text_secondary};
+    border: 1px solid {t.border_strong};
+    border-radius: 13px;
+    padding: 4px 11px;
+    font-size: 12px;
+    font-weight: 500;
+    min-height: 16px;
+}}
+
+QPushButton#QuickChipButton:hover {{
+    background-color: {t.bg_hover};
+    color: {t.text_primary};
+    border-color: {t.accent};
+}}
+
 QPushButton#NavButton {{
     background-color: transparent;
     color: {t.text_secondary};
@@ -353,6 +392,172 @@ QPushButton#NavButton[active="true"] {{
     color: {t.text_primary};
     border: 1px solid {t.accent};
     font-weight: 600;
+}}
+
+QPushButton#PrimaryNavButton {{
+    background-color: transparent;
+    color: {t.text_secondary};
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 9px 12px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 600;
+}}
+
+QPushButton#PrimaryNavButton:hover {{
+    background-color: {t.bg_hover};
+    color: {t.text_primary};
+}}
+
+QPushButton#PrimaryNavButton[active="true"] {{
+    background-color: {t.bg_selected};
+    color: {t.text_primary};
+    border: 1px solid {t.border_strong};
+    border-left: 3px solid {t.accent};
+}}
+
+QPushButton#MoreToggleButton {{
+    background-color: transparent;
+    color: {t.text_muted};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 6px 10px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+}}
+
+QPushButton#MoreToggleButton:hover {{
+    background-color: {t.bg_hover};
+    color: {t.text_primary};
+}}
+
+QPushButton#NavSubButton {{
+    background-color: transparent;
+    color: {t.text_secondary};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 6px 12px 6px 18px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 500;
+}}
+
+QPushButton#NavSubButton:hover {{
+    background-color: {t.bg_hover};
+    color: {t.text_primary};
+}}
+
+QPushButton#NavSubButton[active="true"] {{
+    background-color: {t.bg_selected};
+    color: {t.text_primary};
+    border: 1px solid {t.border_strong};
+    border-left: 3px solid {t.accent};
+    font-weight: 600;
+}}
+
+QFrame#SidebarDivider {{
+    background-color: {t.border};
+    border: none;
+    max-height: 1px;
+    min-height: 1px;
+    margin: 4px 2px;
+}}
+
+/* CollapsibleSection */
+QFrame#CollapsibleSection {{
+    background-color: {t.bg_surface};
+    border: 1px solid {t.border};
+    border-radius: 10px;
+}}
+
+QPushButton#CollapsibleToggle {{
+    background-color: transparent;
+    color: {t.text_primary};
+    border: none;
+    border-radius: 8px;
+    padding: 6px 8px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 600;
+}}
+
+QPushButton#CollapsibleToggle:hover {{
+    background-color: {t.bg_hover};
+}}
+
+QLabel#CollapsibleSummary {{
+    font-size: 11px;
+    color: {t.text_muted};
+    padding-right: 4px;
+}}
+
+QWidget#CollapsibleBody {{
+    background-color: transparent;
+}}
+
+/* Readiness Step Cards & Hero Action Area */
+QFrame#ReadinessCard {{
+    background-color: {t.bg_surface};
+    border: 1px solid {t.border};
+    border-radius: 10px;
+}}
+
+QFrame#ReadinessCard[ready="true"] {{
+    border: 1px solid {t.border};
+    border-top: 2px solid {t.success};
+}}
+
+QFrame#ReadinessCard[ready="false"] {{
+    border: 1px solid {t.border};
+    border-top: 2px solid {t.warning};
+}}
+
+QFrame#QuickActivateBar {{
+    background-color: {t.bg_elevated};
+    border: 1px solid {t.border_strong};
+    border-left: 3px solid {t.accent};
+    border-radius: 10px;
+}}
+
+QLabel#ReadinessStepBadge {{
+    background-color: {t.bg_elevated};
+    color: {t.text_secondary};
+    border: 1px solid {t.border_strong};
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+
+QFrame#HeroActionCard {{
+    background-color: {t.bg_surface};
+    border: 1px solid {t.border_strong};
+    border-radius: 12px;
+}}
+
+QPushButton#HeroStartButton {{
+    background-color: {t.accent};
+    color: #FFFFFF;
+    border: 1px solid {t.accent};
+    border-radius: 8px;
+    padding: 10px 26px;
+    font-size: 14px;
+    font-weight: 700;
+    min-width: 136px;
+    min-height: 24px;
+}}
+
+QPushButton#HeroStartButton:hover {{
+    background-color: {t.accent_hover};
+    border-color: {t.accent_hover};
+}}
+
+QPushButton#HeroStartButton:disabled {{
+    background-color: {t.bg_surface};
+    color: {t.text_muted};
+    border-color: {t.border};
 }}
 
 QLineEdit, QPlainTextEdit, QTextEdit, QTextBrowser, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit {{
@@ -468,14 +673,9 @@ QProgressBar::chunk {{
     border-radius: 4px;
 }}
 
-QScrollArea {{
-    border: none;
-    background-color: transparent;
-}}
-
 QScrollBar:vertical {{
     background: transparent;
-    width: 10px;
+    width: 8px;
     margin: 2px;
 }}
 

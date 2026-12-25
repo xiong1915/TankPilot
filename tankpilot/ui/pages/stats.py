@@ -1,4 +1,4 @@
-"""Statistics page: SQLite period aggregations, line chart, mode breakdown, battles, CSV export."""
+"""Statistics page: SQLite period aggregations, line chart, tabbed breakdown/battles, CSV export."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -25,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from tankpilot.core.config import VALID_TASK_MODES
 from tankpilot.ui.viewmodels import TankPilotController
-from tankpilot.ui.widgets.common import (
+from tankpilot.ui.widgets import (
     Card,
     ChartSeries,
     EmptyStateWidget,
@@ -43,7 +44,7 @@ _MODE_NAMES: dict[str, str] = {
 
 
 class StatsPage(QWidget):
-    """数据统计页：按日/周/月、素材源与模式筛选，展示真实 SQLite 聚合图表与 CSV 导出。"""
+    """数据统计页：按日/周/月、素材源与模式筛选，展示真实 SQLite 聚合图表与选项卡明细。"""
 
     def __init__(
         self,
@@ -73,48 +74,57 @@ class StatsPage(QWidget):
         root.setSpacing(14)
         scroll.setWidget(container)
 
-        # Filter & Export bar
+        # Filter & Export bar (export buttons in header so filter row never overflows at 1080px)
         filter_card = Card("统计筛选与 CSV 导出", "按粒度、素材源 ([MOCK]/[REAL]) 与任务模式筛选本地历史统计")
+        if filter_card.header_layout is not None:
+            self.refresh_btn = QPushButton("刷新")
+            self.refresh_btn.setObjectName("GhostButton")
+            self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.refresh_btn.clicked.connect(self.refresh)
+            filter_card.header_layout.addWidget(self.refresh_btn)
+
+            self.export_sessions_btn = QPushButton("导出会话 CSV")
+            self.export_sessions_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.export_sessions_btn.clicked.connect(self._on_export_sessions_csv)
+            filter_card.header_layout.addWidget(self.export_sessions_btn)
+
+            self.export_daily_btn = QPushButton("导出日统计 CSV")
+            self.export_daily_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.export_daily_btn.clicked.connect(self._on_export_daily_csv)
+            filter_card.header_layout.addWidget(self.export_daily_btn)
+
         f_row = QHBoxLayout()
-        f_row.setSpacing(8)
+        f_row.setSpacing(10)
 
         f_row.addWidget(QLabel("粒度:"))
         self.granularity_combo = QComboBox()
+        self.granularity_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.granularity_combo.setMinimumContentsLength(10)
         self.granularity_combo.addItem("按日 (daily)", "daily")
         self.granularity_combo.addItem("按周 (weekly)", "weekly")
         self.granularity_combo.addItem("按月 (monthly)", "monthly")
         self.granularity_combo.currentIndexChanged.connect(self.refresh)
-        f_row.addWidget(self.granularity_combo)
+        f_row.addWidget(self.granularity_combo, 1)
 
         f_row.addWidget(QLabel("素材源:"))
         self.source_combo = QComboBox()
+        self.source_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.source_combo.setMinimumContentsLength(9)
         self.source_combo.addItem("全部", "")
         self.source_combo.addItem("MOCK 模拟", "mock")
         self.source_combo.addItem("REAL 真实", "real")
         self.source_combo.currentIndexChanged.connect(self.refresh)
-        f_row.addWidget(self.source_combo)
+        f_row.addWidget(self.source_combo, 1)
 
         f_row.addWidget(QLabel("任务模式:"))
         self.mode_combo = QComboBox()
+        self.mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.mode_combo.setMinimumContentsLength(12)
         self.mode_combo.addItem("全部模式", "")
         for m in VALID_TASK_MODES:
             self.mode_combo.addItem(f"{_MODE_NAMES.get(m, m)} ({m})", m)
         self.mode_combo.currentIndexChanged.connect(self.refresh)
-        f_row.addWidget(self.mode_combo)
-
-        f_row.addStretch(1)
-
-        self.refresh_btn = QPushButton("刷新")
-        self.refresh_btn.clicked.connect(self.refresh)
-        f_row.addWidget(self.refresh_btn)
-
-        self.export_sessions_btn = QPushButton("导出会话 CSV")
-        self.export_sessions_btn.clicked.connect(self._on_export_sessions_csv)
-        f_row.addWidget(self.export_sessions_btn)
-
-        self.export_daily_btn = QPushButton("导出日统计 CSV")
-        self.export_daily_btn.clicked.connect(self._on_export_daily_csv)
-        f_row.addWidget(self.export_daily_btn)
+        f_row.addWidget(self.mode_combo, 2)
 
         filter_card.body_layout().addLayout(f_row)
         root.addWidget(filter_card)
@@ -145,8 +155,14 @@ class StatsPage(QWidget):
         chart_card.body_layout().addWidget(self.chart)
         root.addWidget(chart_card)
 
-        # Mode Breakdown Table
-        breakdown_card = Card("模式收益拆解", "按任务模式与素材源聚合统计")
+        # Tabbed Breakdown & Recent Battles Tables (eliminates excessive vertical scrolling)
+        details_card = Card("收益拆解与对局明细", "通过选项卡切换查看按模式汇总或单局流水")
+        self.detail_tabs = QTabWidget()
+
+        breakdown_tab = QWidget()
+        bd_layout = QVBoxLayout(breakdown_tab)
+        bd_layout.setContentsMargins(8, 8, 8, 8)
+        bd_layout.setSpacing(8)
         self.breakdown_table = QTableWidget(0, 8)
         self.breakdown_table.setHorizontalHeaderLabels(
             ["模式", "素材源", "场次", "胜/负 (胜率)", "金币增量", "经验增量", "时均金币", "时长(秒)"]
@@ -154,16 +170,17 @@ class StatsPage(QWidget):
         self.breakdown_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.breakdown_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.breakdown_table.verticalHeader().setVisible(False)
-        self.breakdown_table.setMinimumHeight(150)
+        self.breakdown_table.setMinimumHeight(190)
         self.breakdown_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        breakdown_card.body_layout().addWidget(self.breakdown_table)
-
+        bd_layout.addWidget(self.breakdown_table)
         self.breakdown_empty = EmptyStateWidget("暂无数据", "尚无按模式聚合的对局统计数据。")
-        breakdown_card.body_layout().addWidget(self.breakdown_empty)
-        root.addWidget(breakdown_card)
+        bd_layout.addWidget(self.breakdown_empty)
+        self.detail_tabs.addTab(breakdown_tab, "模式收益拆解")
 
-        # Recent Battles Table
-        battles_card = Card("近期对局明细", "来自 SQLite battle_records")
+        battles_tab = QWidget()
+        bt_layout = QVBoxLayout(battles_tab)
+        bt_layout.setContentsMargins(8, 8, 8, 8)
+        bt_layout.setSpacing(8)
         self.battles_table = QTableWidget(0, 7)
         self.battles_table.setHorizontalHeaderLabels(
             ["结束时间", "素材源", "结果", "金币变化", "经验变化", "耗时(秒)", "置信度"]
@@ -171,13 +188,15 @@ class StatsPage(QWidget):
         self.battles_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.battles_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.battles_table.verticalHeader().setVisible(False)
-        self.battles_table.setMinimumHeight(180)
+        self.battles_table.setMinimumHeight(190)
         self.battles_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        battles_card.body_layout().addWidget(self.battles_table)
-
+        bt_layout.addWidget(self.battles_table)
         self.battles_empty = EmptyStateWidget("暂无数据", "尚无已完成对局记录。")
-        battles_card.body_layout().addWidget(self.battles_empty)
-        root.addWidget(battles_card, 1)
+        bt_layout.addWidget(self.battles_empty)
+        self.detail_tabs.addTab(battles_tab, "近期对局明细")
+
+        details_card.body_layout().addWidget(self.detail_tabs)
+        root.addWidget(details_card, 1)
 
     def _connect_signals(self) -> None:
         self.controller.pages_refresh_requested.connect(self.refresh)

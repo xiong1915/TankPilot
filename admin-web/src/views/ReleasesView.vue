@@ -226,7 +226,7 @@ onMounted(loadReleases);
           <input v-model="form.manifest_signature_b64" type="text" class="input mono" />
         </div>
 
-        <div style="margin-top: 14px; display: flex; justify-content: flex-end">
+        <div class="form-actions-mobile-full" style="margin-top: 14px; display: flex; justify-content: flex-end">
           <button type="submit" class="btn btn-primary" :disabled="submitting">
             {{ submitting ? '保存中...' : '保存为待发布版本' }}
           </button>
@@ -250,7 +250,7 @@ onMounted(loadReleases);
       <div v-if="error" class="alert alert-danger" style="margin-bottom: 12px">{{ error }}</div>
       <div v-if="loading" class="empty-state">加载中...</div>
       <div v-else-if="releases.length === 0" class="empty-state">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -265,21 +265,21 @@ onMounted(loadReleases);
           </thead>
           <tbody>
             <tr v-for="rel in releases" :key="rel.id">
-              <td class="mono">{{ rel.version }}</td>
-              <td class="tabular-nums">{{ rel.version_code }}</td>
-              <td>
+              <td data-label="版本" class="mono">{{ rel.version }}</td>
+              <td data-label="版本码" class="tabular-nums">{{ rel.version_code }}</td>
+              <td data-label="渠道">
                 <span :class="rel.channel === 'stable' ? 'badge badge-accent' : 'badge badge-info'">
                   {{ rel.channel }}
                 </span>
               </td>
-              <td class="tabular-nums">{{ formatBytes(rel.size_bytes) }}</td>
-              <td>
+              <td data-label="文件大小" class="tabular-nums">{{ formatBytes(rel.size_bytes) }}</td>
+              <td data-label="发布状态">
                 <span :class="rel.is_published ? 'badge badge-success' : 'badge badge-warning'">
                   {{ rel.is_published ? '已发布' : '待发布' }}
                 </span>
               </td>
-              <td class="tabular-nums">{{ formatDateTime(rel.published_at) }}</td>
-              <td>
+              <td data-label="发布时间" class="tabular-nums">{{ formatDateTime(rel.published_at) }}</td>
+              <td data-label="操作" class="cell-actions">
                 <button
                   v-if="!rel.is_published"
                   type="button"

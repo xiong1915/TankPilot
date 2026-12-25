@@ -238,6 +238,14 @@ async function handleExportCsv(): Promise<void> {
   }
 }
 
+const licensesSectionRef = ref<HTMLElement | null>(null);
+
+async function viewBatchLicenses(batchId: string): Promise<void> {
+  filters.batch_id = batchId;
+  await loadLicenses(1);
+  licensesSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 onMounted(async () => {
   await Promise.all([loadBatches(), loadLicenses(1)]);
 });
@@ -314,7 +322,7 @@ onMounted(async () => {
             />
           </div>
         </div>
-        <div style="margin-top: 14px; display: flex; justify-content: flex-end">
+        <div class="form-actions-mobile-full" style="margin-top: 14px; display: flex; justify-content: flex-end">
           <button type="submit" class="btn btn-primary" :disabled="creating" data-testid="generate-codes-btn">
             {{ creating ? '签发中...' : '创建批次并生成激活码' }}
           </button>
@@ -331,7 +339,7 @@ onMounted(async () => {
       <div v-if="batchesError" class="alert alert-danger" style="margin-bottom: 12px">{{ batchesError }}</div>
       <div v-if="batchesLoading" class="empty-state">加载中...</div>
       <div v-else-if="batches.length === 0" class="empty-state" data-testid="batches-empty">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -345,19 +353,16 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="b in batches" :key="b.id">
-              <td>{{ b.name }}</td>
-              <td>{{ LICENSE_TYPE_LABELS[b.license_type] || b.license_type }}</td>
-              <td class="tabular-nums">{{ b.quantity }}</td>
-              <td style="color: var(--text-secondary)">{{ b.note || '—' }}</td>
-              <td class="tabular-nums">{{ formatDateTime(b.created_at) }}</td>
-              <td>
+              <td data-label="批次名称">{{ b.name }}</td>
+              <td data-label="授权类型">{{ LICENSE_TYPE_LABELS[b.license_type] || b.license_type }}</td>
+              <td data-label="数量" class="tabular-nums">{{ b.quantity }}</td>
+              <td data-label="备注" style="color: var(--text-secondary)">{{ b.note || '—' }}</td>
+              <td data-label="创建时间" class="tabular-nums">{{ formatDateTime(b.created_at) }}</td>
+              <td data-label="筛选" class="cell-actions">
                 <button
                   type="button"
                   class="btn btn-sm"
-                  @click="
-                    filters.batch_id = b.id;
-                    loadLicenses(1);
-                  "
+                  @click="viewBatchLicenses(b.id)"
                 >
                   查看激活码
                 </button>
@@ -369,7 +374,7 @@ onMounted(async () => {
     </section>
 
     <!-- Masked Licenses list -->
-    <section class="card">
+    <section ref="licensesSectionRef" id="licenses-section" class="card">
       <div class="card-header">
         <h2 class="card-title">授权与激活码列表（脱敏）</h2>
         <div class="toolbar">
@@ -398,7 +403,7 @@ onMounted(async () => {
       <div v-if="licensesError" class="alert alert-danger" style="margin-bottom: 12px">{{ licensesError }}</div>
       <div v-if="licensesLoading" class="empty-state">加载中...</div>
       <div v-else-if="licenses.length === 0" class="empty-state" data-testid="licenses-empty">暂无数据</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap mobile-cards">
         <table class="data-table">
           <thead>
             <tr>
@@ -413,21 +418,21 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="lic in licenses" :key="lic.id">
-              <td class="mono">{{ lic.code_masked || `${lic.code_prefix}**-****-****` }}</td>
-              <td>{{ LICENSE_TYPE_LABELS[lic.license_type] || lic.license_type }}</td>
-              <td>
+              <td data-label="激活码" class="mono">{{ lic.code_masked || `${lic.code_prefix}**-****-****` }}</td>
+              <td data-label="类型">{{ LICENSE_TYPE_LABELS[lic.license_type] || lic.license_type }}</td>
+              <td data-label="状态">
                 <span :class="licenseStatusBadgeClass(lic.status)">
                   {{ LICENSE_STATUS_LABELS[lic.status] || lic.status }}
                 </span>
               </td>
-              <td class="mono" style="color: var(--text-secondary)">
+              <td data-label="绑定设备" class="mono" style="color: var(--text-secondary)">
                 {{ lic.bound_device_id ? `${lic.bound_device_id.slice(0, 8)}...` : '未绑定' }}
               </td>
-              <td class="tabular-nums">
+              <td data-label="到期时间" class="tabular-nums">
                 {{ lic.license_type === 'permanent' ? '永久有效' : formatDateTime(lic.expires_at) }}
               </td>
-              <td class="tabular-nums">v{{ lic.license_version }} / {{ lic.rebind_count }} 次</td>
-              <td>
+              <td data-label="版本 / 换绑" class="tabular-nums">v{{ lic.license_version }} / {{ lic.rebind_count }} 次</td>
+              <td data-label="操作" class="cell-actions">
                 <div class="toolbar" style="gap: 6px">
                   <button
                     v-if="lic.status !== 'revoked' && lic.license_type !== 'permanent'"

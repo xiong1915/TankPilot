@@ -37,3 +37,25 @@
   - `D:\TankPilot\.venv\Scripts\python.exe -m pytest D:\TankPilot\tests\integration -v` → `14 passed in 40.88s`（含 `test_client_backend_e2e.py` 2、`test_mock_engine_e2e.py` 9、`test_packaging_and_update.py` 3）。
   - 外部条件阻塞：`ISCC.exe` 未安装（无正式 EXE 安装包）；Cloudflare 无生产凭证/部署授权；`dftk_game.exe` 未运行（未执行真机在线分辨率切换与完整实机自动对局）。
   - 未执行测试：完整 30 分钟与 8 小时离线长时压测脚本（`scripts/stress_30m.ps1` / `scripts/stress_8h.ps1`）留待用户手动执行。
+
+## 2026-12-25 UI 精简与流程重构 Gate 1 / Gate 2 及便携包重建验证
+- 真实环境测试通过（依赖一致性检查 + 便携包重建/卫生审计/开发签名/解压健康检查）。
+  - `D:\Apps\uv\uv.exe pip check --python D:\TankPilot\.venv\Scripts\python.exe` → `All installed packages are compatible`（44 packages，exit `0`，`0.03s`）。
+  - `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\TankPilot\packaging\build_portable.ps1 -Channel beta` → exit `0`（`82.99s`），`Dist audit PASSED`，主包 `TankPilot-v0.1.0-alpha.1-portable-win64.zip` SHA-256 `ae6b1835ab02c5e6497308f5b782272f4208e029a7d756cac83898da84f417dc`（`SHA256SUMS.txt` 共 `30` 项，开发签名，仅供本机测试；含离屏便携 EXE/ZIP 解压启动健康核验）。
+- 模拟环境测试通过（全量单测、集成测试、后端/管理后台、冒烟测试及 Gate 2 独立审查与对抗挑战）。
+  - `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\TankPilot\scripts\run_unit_tests.ps1` → exit `0`（`51.06s`）：Python **141/141** passed（`33.78s`，含 `tests/unit/test_ui_shell_eula.py` **11/11** 与 `tests/unit/test_ui_pages.py` **16/16**）、Backend `tsc --noEmit` + Vitest **12/12** passed（`9.63s`）、Admin-Web Vitest **12/12** passed（`1.10s`）+ `vue-tsc && vite build`（`637ms`）。
+  - `D:\TankPilot\.venv\Scripts\python.exe -m pytest D:\TankPilot\tests\integration -v --tb=short` → **14/14** passed（`39.30s`）。
+  - `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\TankPilot\scripts\run_smoke.ps1` → **1/1 PASS**（`5.40s`）。
+  - Gate 2 独立审查与对抗性挑战：`GATE 2 REVIEW: PASS` & `GATE 2 CHALLENGE: PASS`（零跳测；离屏 Qt + `1080×700` 几何布局 + 便携 EXE/ZIP 解压健康检查均通过；确认 `eula_dialog.py`、`app.py`、`engine/modes.py`、`assets/templates/real/` 与红线规则零破坏）。
+- 外部条件阻塞（诚实保留）：① `dftk_game.exe` 真实客户端多场景采集与在线验证；② `ISCC.exe` 正式 EXE 安装包构建；③ Cloudflare 生产部署授权与凭证。
+- 未执行测试（诚实保留）：完整 30 分钟与 8 小时离线长时压测脚本（`scripts/stress_30m.ps1` / `scripts/stress_8h.ps1`）。
+
+## 2026-12-25 Cloudflare 生产部署、手机端后台与桌面端视觉优化验证
+- 真实环境测试通过（Cloudflare 生产线上实测 + 便携构建与离屏视觉/启动核验）：
+  - Cloudflare 生产部署：`tankpilot-db` 远程 D1 迁移通过；`tankpilot-backend`（`ENVIRONMENT=prod`，`admin.tike1099.cc.cd/api/*`）与 `tankpilot-admin`（`admin.tike1099.cc.cd/*`，含桌面端与移动端重构）均上线；实测 `GET https://admin.tike1099.cc.cd/` → HTTP `200`（含 `viewport-fit=cover`）、`GET https://admin.tike1099.cc.cd/api/v1/health` → HTTP `200`、`POST /api/v1/admin/auth/login` 负向密码校验 → HTTP `401`。
+  - 桌面端离屏视觉与启动校验：`QT_QPA_PLATFORM=offscreen` 渲染 5 核心页面核实零白底漏出与零横向溢出；`build_portable.ps1 -Channel beta` 通过（`Dist audit PASSED`，`TankPilot-v0.1.0-alpha.1-portable-win64.zip` SHA-256 `94cf7d1eb5220774933d742d347c8fa26b241f1163ffb6e90f0322da66576c0f`）；部署至桌面 `0.1.0-alpha.1-prod-ui2\TankPilot\TankPilot.exe` 离屏 2.5s 存活无错。
+- 模拟环境测试通过（全量单测与集成测试）：
+  - `scripts\run_unit_tests.ps1` → exit `0`（`53.69s`）：Python **141/141** passed、Backend **12/12** passed、Admin-Web **12/12** passed + `vue-tsc && vite build` 成功。
+  - `pytest tests\integration -v` → **14/14** passed（`39.74s`）。
+- 外部条件阻塞（诚实保留）：① `dftk_game.exe` 真机多场景采集与在线复核；② `ISCC.exe` 正式 EXE 安装包构建。
+- 未执行测试（诚实保留）：30 分钟与 8 小时离线长时压测脚本（`scripts/stress_30m.ps1` / `scripts/stress_8h.ps1`）。

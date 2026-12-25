@@ -449,3 +449,129 @@ def test_apply_staged_update_requests_parent_exit(
     finally:
         ctrl.shutdown()
         reset_license_gate()
+
+
+def test_mainwindow_grouped_sidebar_default_collapsed_and_auto_expand(
+    qapp: QApplication, monkeypatch
+) -> None:
+    monkeypatch.setenv("TANKPILOT_ALLOW_LOCALHOST_HTTP", "1")
+    reset_license_gate()
+    paths = get_paths(ensure_dirs=True)
+    db = TankPilotDB(paths.db_path)
+    ctrl = TankPilotController(paths=paths, db=db)
+
+    try:
+        win = MainWindow(ctrl)
+        win.show()
+        _pump_events(qapp, 0.04)
+
+        # Default collapsed state: 3 primary buttons visible, secondary container & buttons hidden
+        assert len(win.primary_nav_buttons) == 3
+        assert len(win.secondary_nav_buttons) == 5
+        assert win.is_more_expanded() is False
+        assert win.more_container.isVisibleTo(win) is False
+        for btn in win.primary_nav_buttons:
+            assert btn.isVisibleTo(win) is True
+        for btn in win.secondary_nav_buttons:
+            assert btn.isVisibleTo(win) is False
+        assert win.capture_btn.isVisibleTo(win) is False
+        assert win.more_badge.isVisibleTo(win) is True
+
+        # Clicking more_toggle_btn expands secondary entries, clicking again collapses
+        win.more_toggle_btn.click()
+        _pump_events(qapp, 0.02)
+        assert win.is_more_expanded() is True
+        assert win.more_container.isVisibleTo(win) is True
+        for btn in win.secondary_nav_buttons:
+            assert btn.isVisibleTo(win) is True
+        assert win.capture_btn.isVisibleTo(win) is True
+
+        win.more_toggle_btn.click()
+        _pump_events(qapp, 0.02)
+        assert win.is_more_expanded() is False
+        assert win.more_container.isVisibleTo(win) is False
+
+        # Triggering Ctrl+6 shortcut (index 5 = license) auto-expands more_container and highlights button
+        ctrl6 = next(sc for sc in win._shortcuts if sc.key().toString() == "Ctrl+6")
+        ctrl6.activated.emit()
+        _pump_events(qapp, 0.02)
+        assert win.page_stack.currentIndex() == 5
+        assert win.is_more_expanded() is True
+        assert win.more_container.isVisibleTo(win) is True
+        assert win._nav_buttons[5].isChecked() is True
+        assert win._nav_buttons[5].property("active") == "true"
+        assert win._nav_buttons[0].property("active") == "false"
+
+        # License becoming valid hides the "需激活" badge on more_toggle_btn
+        ctrl.license_changed.emit({"valid": True, "offline_mode": False, "code": "OK", "message": "已授权"})
+        _pump_events(qapp, 0.02)
+        assert win.more_badge.isVisibleTo(win) is False
+
+        win.close()
+    finally:
+        ctrl.shutdown()
+        reset_license_gate()
+
+
+def test_mainwindow_dashboard_minimum_size_1080x700_no_negative_geometry_or_overlap(
+    qapp: QApplication, monkeypatch
+) -> None:
+    monkeypatch.setenv("TANKPILOT_ALLOW_LOCALHOST_HTTP", "1")
+    reset_license_gate()
+    paths = get_paths(ensure_dirs=True)
+    db = TankPilotDB(paths.db_path)
+    ctrl = TankPilotController(paths=paths, db=db)
+
+    try:
+        from tankpilot.ui.pages import DashboardPage
+
+        win = MainWindow(ctrl)
+        win.resize(1080, 700)
+        win.show()
+        _pump_events(qapp, 0.06)
+
+        assert win.width() >= 1080
+        assert win.height() >= 700
+
+        dash = win.get_page("dashboard")
+        assert isinstance(dash, DashboardPage)
+
+        checked_widgets = [
+            *win.primary_nav_buttons,
+            win.more_toggle_btn,
+            dash.lic_step_card,
+            dash.win_step_card,
+            dash.plan_step_card,
+            dash.quick_activate_bar,
+            dash.quick_code_edit,
+            dash.quick_activate_btn,
+            dash.start_pause_btn,
+            dash.stop_btn,
+            dash.emergency_stop_btn,
+            dash.state_card,
+            dash.duration_card,
+            dash.battles_card,
+            dash.yield_card,
+        ]
+        for widget in checked_widgets:
+            assert widget.isVisibleTo(win) is True, f"Expected visible widget: {widget.objectName()}"
+            geom = widget.geometry()
+            assert geom.width() > 0, f"Zero/negative width on {widget.objectName()}: {geom}"
+            assert geom.height() > 0, f"Zero/negative height on {widget.objectName()}: {geom}"
+            assert geom.x() >= 0 and geom.y() >= 0, f"Negative origin on {widget.objectName()}: {geom}"
+
+        # Readiness 3 cards must be side-by-side without horizontal overlap or clipping
+        r1 = dash.lic_step_card.geometry()
+        r2 = dash.win_step_card.geometry()
+        r3 = dash.plan_step_card.geometry()
+        assert r1.right() < r2.left()
+        assert r2.right() < r3.left()
+        assert r3.right() <= dash.width()
+
+        # Quick activation bar fits within dashboard width
+        assert dash.quick_activate_bar.geometry().right() <= dash.width()
+
+        win.close()
+    finally:
+        ctrl.shutdown()
+        reset_license_gate()
