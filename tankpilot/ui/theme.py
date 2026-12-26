@@ -537,6 +537,34 @@ QFrame#HeroActionCard {{
     border-radius: 12px;
 }}
 
+QFrame#HeroAlertBanner {{
+    background-color: {t.bg_elevated};
+    border: 1px solid {t.border};
+    border-left: 3px solid {t.info};
+    border-radius: 8px;
+}}
+QFrame#HeroAlertBanner[tone="success"] {{
+    background-color: {t.success_bg};
+    border: 1px solid {t.success_border};
+    border-left: 3px solid {t.success};
+}}
+QFrame#HeroAlertBanner[tone="warning"] {{
+    background-color: {t.warning_bg};
+    border: 1px solid {t.warning_border};
+    border-left: 3px solid {t.warning};
+}}
+QFrame#HeroAlertBanner[tone="danger"] {{
+    background-color: {t.danger_bg};
+    border: 1px solid {t.danger_border};
+    border-left: 3px solid {t.danger};
+}}
+
+QLabel#HeroAlertLabel {{
+    font-size: 13px;
+    font-weight: 500;
+    color: {t.text_primary};
+}}
+
 QPushButton#HeroStartButton {{
     background-color: {t.accent};
     color: #FFFFFF;

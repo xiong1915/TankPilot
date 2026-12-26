@@ -7,6 +7,8 @@ import json
 import os
 import platform
 import sys
+import threading
+import time
 import uuid
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -19,6 +21,8 @@ from tankpilot.core.paths import get_paths
 CRYPTPROTECT_UI_FORBIDDEN = 0x01
 _DEVICE_DPAPI_ENTROPY = b"TankPilot:DPAPI:Device:v1"
 _CLOCK_DPAPI_ENTROPY = b"TankPilot:DPAPI:Clock:v1"
+_DPAPI_IO_LOCK = threading.RLock()
+_WIN_RETRY_ERRNOS = frozenset({5, 32, 33})
 
 
 class DpapiError(RuntimeError):
@@ -147,11 +151,48 @@ def dpapi_unprotect(
             kernel32.LocalFree(out_blob.pbData)
 
 
-def _atomic_write_bytes(path: Path, data: bytes) -> None:
+def _is_transient_win_io_error(exc: OSError) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    winerr = getattr(exc, "winerror", None)
+    return winerr in _WIN_RETRY_ERRNOS
+
+
+def _read_bytes_with_retry(path: Path, attempts: int = 8) -> bytes:
+    last_exc: OSError | None = None
+    for idx in range(attempts):
+        try:
+            return path.read_bytes()
+        except OSError as exc:
+            if not _is_transient_win_io_error(exc) or idx == attempts - 1:
+                raise
+            last_exc = exc
+            time.sleep(0.015 * (idx + 1))
+    assert last_exc is not None
+    raise last_exc
+
+
+def _atomic_write_bytes(path: Path, data: bytes, attempts: int = 8) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
-    tmp_path.write_bytes(data)
-    os.replace(tmp_path, path)
+    tmp_path = path.with_name(
+        f".{path.name}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}"
+    )
+    try:
+        tmp_path.write_bytes(data)
+        for idx in range(attempts):
+            try:
+                os.replace(tmp_path, path)
+                return
+            except OSError as exc:
+                if not _is_transient_win_io_error(exc) or idx == attempts - 1:
+                    raise
+                time.sleep(0.015 * (idx + 1))
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 @dataclass(frozen=True)
@@ -189,9 +230,10 @@ def save_device_identity(
 
 def load_device_identity(path: Path | None = None) -> DeviceIdentityRecord | None:
     target = path or get_paths().device_dpapi_file
-    if not target.exists():
-        return None
-    raw = target.read_bytes()
+    with _DPAPI_IO_LOCK:
+        if not target.exists():
+            return None
+        raw = _read_bytes_with_retry(target)
     plaintext = dpapi_unprotect(raw, entropy=_DEVICE_DPAPI_ENTROPY)
     try:
         data = json.loads(plaintext.decode("utf-8"))
@@ -254,15 +296,17 @@ def save_clock_state(
         description="TankPilot Clock State",
         entropy=_CLOCK_DPAPI_ENTROPY,
     )
-    _atomic_write_bytes(target, sealed)
+    with _DPAPI_IO_LOCK:
+        _atomic_write_bytes(target, sealed)
     return ClockStateRecord(last_seen_utc=last_str, updated_at=now_str)
 
 
 def load_clock_state(path: Path | None = None) -> ClockStateRecord | None:
     target = path or get_paths().clock_state_dpapi_file
-    if not target.exists():
-        return None
-    raw = target.read_bytes()
+    with _DPAPI_IO_LOCK:
+        if not target.exists():
+            return None
+        raw = _read_bytes_with_retry(target)
     plaintext = dpapi_unprotect(raw, entropy=_CLOCK_DPAPI_ENTROPY)
     try:
         data = json.loads(plaintext.decode("utf-8"))
@@ -285,43 +329,53 @@ def check_and_advance_clock_state(
     """Verify system clock has not rolled back past sealed monotonic state."""
     current_dt = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     current_str = _format_utc(current_dt)
-    existing = load_clock_state(path=path)
-    if existing is None:
-        save_clock_state(current_dt, path=path)
+    with _DPAPI_IO_LOCK:
+        existing = load_clock_state(path=path)
+        if existing is None:
+            save_clock_state(current_dt, path=path)
+            return ClockCheckResult(
+                ok=True,
+                rollback_detected=False,
+                current_utc=current_str,
+                last_seen_utc=current_str,
+                delta_seconds=0.0,
+                message="Clock state initialized",
+            )
+
+        last_dt = _parse_utc(existing.last_seen_utc)
+        delta = (current_dt - last_dt).total_seconds()
+        if current_dt < last_dt - timedelta(seconds=tolerance_seconds):
+            return ClockCheckResult(
+                ok=False,
+                rollback_detected=True,
+                current_utc=current_str,
+                last_seen_utc=existing.last_seen_utc,
+                delta_seconds=delta,
+                message=(
+                    f"Detected system clock rollback of {abs(delta):.0f}s "
+                    f"(current={current_str}, last_seen={existing.last_seen_utc})"
+                ),
+            )
+
+        advanced_dt = current_dt if current_dt > last_dt else last_dt
+        advanced_str = _format_utc(advanced_dt)
+        if advanced_str != existing.last_seen_utc:
+            try:
+                save_clock_state(advanced_dt, path=path)
+            except OSError as exc:
+                # If another local TankPilot process is concurrently advancing the
+                # monotonic clock file on Windows, rollback verification has already
+                # passed against the sealed on-disk state; avoid false corruption faults.
+                if not _is_transient_win_io_error(exc):
+                    raise
         return ClockCheckResult(
             ok=True,
             rollback_detected=False,
             current_utc=current_str,
-            last_seen_utc=current_str,
-            delta_seconds=0.0,
-            message="Clock state initialized",
-        )
-
-    last_dt = _parse_utc(existing.last_seen_utc)
-    delta = (current_dt - last_dt).total_seconds()
-    if current_dt < last_dt - timedelta(seconds=tolerance_seconds):
-        return ClockCheckResult(
-            ok=False,
-            rollback_detected=True,
-            current_utc=current_str,
-            last_seen_utc=existing.last_seen_utc,
+            last_seen_utc=advanced_str,
             delta_seconds=delta,
-            message=(
-                f"Detected system clock rollback of {abs(delta):.0f}s "
-                f"(current={current_str}, last_seen={existing.last_seen_utc})"
-            ),
+            message="Clock state valid",
         )
-
-    advanced_dt = current_dt if current_dt > last_dt else last_dt
-    save_clock_state(advanced_dt, path=path)
-    return ClockCheckResult(
-        ok=True,
-        rollback_detected=False,
-        current_utc=current_str,
-        last_seen_utc=_format_utc(advanced_dt),
-        delta_seconds=delta,
-        message="Clock state valid",
-    )
 
 
 def _read_windows_machine_guid() -> str | None:

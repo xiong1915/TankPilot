@@ -151,9 +151,15 @@ async function handleLogout(): Promise<void> {
             <div class="admin-status">
               <span
                 class="status-dot"
-                :class="auth.isTotpEnabled ? 'dot-success' : 'dot-warning'"
+                :class="auth.isTotpEnabled || !auth.totpPolicyRequired ? 'dot-success' : 'dot-warning'"
               />
-              <span>{{ auth.isTotpEnabled ? 'TOTP 已保护' : '未绑定 TOTP' }}</span>
+              <span>{{
+                auth.isTotpEnabled
+                  ? 'TOTP 已保护'
+                  : auth.totpPolicyRequired
+                    ? '未绑定 TOTP'
+                    : '管理员已登录'
+              }}</span>
             </div>
           </div>
         </div>
@@ -211,7 +217,7 @@ async function handleLogout(): Promise<void> {
             {{ isHttps ? 'HTTPS 生产环境' : '本地联调环境' }}
           </span>
           <span v-if="auth.isTotpEnabled" class="badge badge-success desktop-only">TOTP 已启用</span>
-          <span v-else class="badge badge-warning desktop-only">未绑定 TOTP</span>
+          <span v-else-if="auth.totpPolicyRequired" class="badge badge-warning desktop-only">未绑定 TOTP</span>
           <button
             type="button"
             class="icon-btn mobile-only"
@@ -310,9 +316,15 @@ async function handleLogout(): Promise<void> {
               <div class="admin-status">
                 <span
                   class="status-dot"
-                  :class="auth.isTotpEnabled ? 'dot-success' : 'dot-warning'"
+                  :class="auth.isTotpEnabled || !auth.totpPolicyRequired ? 'dot-success' : 'dot-warning'"
                 />
-                <span>{{ auth.isTotpEnabled ? 'TOTP 已保护' : '未绑定 TOTP' }}</span>
+                <span>{{
+                  auth.isTotpEnabled
+                    ? 'TOTP 已保护'
+                    : auth.totpPolicyRequired
+                      ? '未绑定 TOTP'
+                      : '管理员已登录'
+                }}</span>
                 <span>·</span>
                 <span>{{ isHttps ? 'HTTPS 生产' : '本地联调' }}</span>
               </div>

@@ -34,6 +34,7 @@ export interface AuthSessionResponse {
   admin: AdminUser;
   csrf_token: string;
   totp_enabled: boolean;
+  require_totp?: boolean;
 }
 
 export interface TotpSetupResponse {

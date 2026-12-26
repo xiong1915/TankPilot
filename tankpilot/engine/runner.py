@@ -16,7 +16,11 @@ import numpy as np
 from tankpilot.capture.base import CaptureAccessDeniedError, CaptureError, FramePacket
 from tankpilot.capture.manager import CaptureManager
 from tankpilot.capture.process_monitor import ProcessHealthStatus, ProcessMonitor
-from tankpilot.capture.window_finder import find_game_window, inspect_window
+from tankpilot.capture.window_finder import (
+    find_game_window,
+    inspect_window,
+    title_patterns_for_source_mode,
+)
 from tankpilot.core.config import AppConfig, TaskConfig
 from tankpilot.core.db import TankPilotDB
 from tankpilot.core.license_gate import LicenseCheckError, get_license_gate
@@ -465,7 +469,11 @@ class TaskRunner:
             return True
 
         if self._hwnd <= 0:
-            hints = [self.app_config.window_title_hint] if self.app_config.window_title_hint.strip() else None
+            hints = (
+                [self.app_config.window_title_hint]
+                if self.app_config.window_title_hint.strip()
+                else title_patterns_for_source_mode(self.task_config.source_mode)
+            )
             win = find_game_window(title_patterns=hints)
             if win is None:
                 return False

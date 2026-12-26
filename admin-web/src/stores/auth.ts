@@ -7,6 +7,7 @@ export const useAuthStore = defineStore('auth', () => {
   const admin = ref<AdminUser | null>(null);
   const csrfToken = ref<string | null>(null);
   const totpRequired = ref(false);
+  const totpPolicyRequired = ref(true);
   const totpSetupRequired = ref(false);
   const initialized = ref(false);
   const loading = ref(false);
@@ -39,10 +40,12 @@ export const useAuthStore = defineStore('auth', () => {
   async function fetchMe(): Promise<boolean> {
     try {
       const res = await apiClient.me();
+      const policyRequired = res.require_totp ?? true;
       admin.value = res.admin;
       csrfToken.value = res.csrf_token;
       totpRequired.value = false;
-      totpSetupRequired.value = !res.totp_enabled;
+      totpPolicyRequired.value = policyRequired;
+      totpSetupRequired.value = policyRequired && !res.totp_enabled;
       initialized.value = true;
       return true;
     } catch {
@@ -65,14 +68,16 @@ export const useAuthStore = defineStore('auth', () => {
         password,
         totp_code: totpCode?.trim() || undefined,
       });
+      const policyRequired = res.require_totp ?? true;
       admin.value = res.admin;
       csrfToken.value = res.csrf_token;
       totpRequired.value = false;
-      totpSetupRequired.value = !res.totp_enabled;
+      totpPolicyRequired.value = policyRequired;
+      totpSetupRequired.value = policyRequired && !res.totp_enabled;
       initialized.value = true;
       return {
         ok: true,
-        needsTotpSetup: !res.totp_enabled,
+        needsTotpSetup: policyRequired && !res.totp_enabled,
       };
     } catch (err) {
       if (err instanceof ApiError) {
@@ -117,6 +122,7 @@ export const useAuthStore = defineStore('auth', () => {
     admin,
     csrfToken,
     totpRequired,
+    totpPolicyRequired,
     totpSetupRequired,
     initialized,
     loading,

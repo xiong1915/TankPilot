@@ -269,6 +269,7 @@ adminRoutes.post("/auth/login", async (c) => {
     detail: { totp_verified: totpEnabled },
   });
 
+  const requireTotp = (c.env.REQUIRE_ADMIN_TOTP ?? "1") === "1";
   c.header("Set-Cookie", buildSessionCookieHeader(rawToken, c.req.url));
   return c.json({
     admin: {
@@ -279,6 +280,7 @@ adminRoutes.post("/auth/login", async (c) => {
     },
     csrf_token: csrfToken,
     totp_enabled: totpEnabled,
+    require_totp: requireTotp,
   });
 });
 
@@ -307,10 +309,12 @@ adminRoutes.post("/auth/logout", async (c) => {
 
 adminRoutes.get("/auth/me", (c) => {
   const auth = c.get("adminAuth")!;
+  const requireTotp = (c.env.REQUIRE_ADMIN_TOTP ?? "1") === "1";
   return c.json({
     admin: auth.admin,
     csrf_token: auth.session.csrf_token,
     totp_enabled: auth.admin.totp_enabled,
+    require_totp: requireTotp,
   });
 });
 

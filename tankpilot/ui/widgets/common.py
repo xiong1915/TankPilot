@@ -76,11 +76,11 @@ class SourceModeBadge(StatusBadge):
         cleaned = "real" if str(source_mode).strip().lower() == "real" else "mock"
         self._source_mode = cleaned
         if cleaned == "mock":
-            self.set_status("[MOCK 模拟环境]", "warning")
-            self.setToolTip("当前使用内置 Mock 游戏模板与模拟数据，非真实游戏环境")
+            self.set_status("[MOCK 模拟练习]", "warning")
+            self.setToolTip("当前为模拟练习模式（使用内置模拟窗口，不操作真实游戏）")
         else:
-            self.set_status("[REAL 真实环境]", "info")
-            self.setToolTip("当前已切换至 assets/templates/real 真实游戏模板目录")
+            self.set_status("[REAL 真实游戏]", "info")
+            self.setToolTip("当前为真实游戏模式（连接《巅峰坦克》客户端）")
 
 
 class Card(QFrame):
@@ -461,13 +461,13 @@ class ToastBanner(QFrame):
         message: str,
         level: ToastLevel = "info",
         *,
-        duration_ms: int = 4500,
+        duration_ms: int | None = None,
     ) -> None:
         lvl = level if level in ("info", "success", "warning", "error") else "info"
         badge_map: dict[str, tuple[str, BadgeVariant]] = {
             "info": ("提示", "info"),
             "success": ("完成", "success"),
-            "warning": ("警告", "warning"),
+            "warning": ("注意", "warning"),
             "error": ("错误", "danger"),
         }
         b_text, b_var = badge_map[lvl]
@@ -477,8 +477,13 @@ class ToastBanner(QFrame):
         _repolish(self)
         self.setVisible(True)
         self._timer.stop()
-        if duration_ms > 0:
-            self._timer.start(duration_ms)
+        resolved_ms = (
+            duration_ms
+            if duration_ms is not None
+            else (8000 if lvl in ("warning", "error") else 4500)
+        )
+        if resolved_ms > 0:
+            self._timer.start(resolved_ms)
 
     def hide_banner(self) -> None:
         self._timer.stop()

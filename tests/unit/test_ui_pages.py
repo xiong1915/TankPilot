@@ -1513,3 +1513,134 @@ def test_regression_quick_mode_switch_preserves_dual_stop_conditions(
     finally:
         ctrl.shutdown()
         reset_license_gate()
+
+
+def test_regression_mock_mode_rejects_real_game_and_shows_pause_fault_reason(
+    qapp: QApplication, monkeypatch
+) -> None:
+    """Mock mode must not bind real dftk_game.exe, and Dashboard banner must surface pause/fault reasons."""
+    monkeypatch.setenv("TANKPILOT_ALLOW_LOCALHOST_HTTP", "1")
+    monkeypatch.setenv("TANKPILOT_ALLOW_TEST_BYPASS", "1")
+    reset_license_gate()
+    ctrl = _build_controller(app_config=AppConfig(theme="dark", source_mode="mock"))
+    set_license_gate(TestBypassGate())
+
+    real_win = WindowInfo(
+        hwnd=999888,
+        title="巅峰坦克",
+        class_name="UnityWndClass",
+        process_id=4584,
+        process_name="dftk_game.exe",
+        exe_path=r"F:\DFTK\QQ\game\dftk_game.exe",
+        exists=True,
+        visible=True,
+        minimized=False,
+        is_foreground=False,
+        client_width=2625,
+        client_height=1470,
+        client_left=0,
+        client_top=0,
+        window_rect=(0, 0, 2625, 1470),
+        extended_bounds=(0, 0, 2625, 1470),
+        is_borderless=False,
+        dpi=168,
+        scaling=1.75,
+        uipi_accessible=True,
+        uipi_error="",
+    )
+
+    try:
+        from tankpilot.engine.runner import RunnerStatusSnapshot
+        import tankpilot.ui.viewmodels as vm_mod
+
+        def _fake_find(title_patterns=None, **_kwargs):
+            pats = [p.lower() for p in (title_patterns or ())]
+            if any("巅峰坦克" in p or "peak tank" in p for p in pats):
+                return real_win
+            return None
+
+        monkeypatch.setattr(vm_mod, "find_game_window", _fake_find)
+        monkeypatch.setattr(ctrl, "_inspect_window", lambda hwnd: real_win if hwnd == real_win.hwnd else None)
+
+        ctrl.start_runtime_services()
+        assert ctrl._runner is not None
+
+        # Auto-find in mock mode must NOT bind real dftk_game.exe, and must explain why
+        assert ctrl.auto_find_game_window() is None
+        assert "模拟练习模式" in ctrl.get_last_error_message()
+        assert "打开模拟窗口" in ctrl.get_last_error_message()
+
+        # Starting in mock mode without mock window must fail cleanly BEFORE launching TaskRunner
+        ok, msg = ctrl.start_task()
+        assert ok is False
+        assert "模拟练习模式" in msg or "打开模拟窗口" in msg
+
+        # Even if real window HWND is manually selected in mock mode, start_task must reject it cleanly
+        ok2, msg2 = ctrl.start_task(hwnd=real_win.hwnd)
+        assert ok2 is False
+        assert "模拟练习模式" in msg2
+
+        dash = DashboardPage(ctrl)
+        dash.show()
+        _pump(qapp)
+
+        # Verify paused & faulted snapshots surface exact last_error in HeroAlertBanner
+        paused_snap = RunnerStatusSnapshot(
+            session_uuid="s1",
+            state="PAUSED",
+            mode="comprehensive",
+            source_mode="mock",
+            is_running=True,
+            is_paused=True,
+            is_waiting_schedule=False,
+            scheduled_remaining_s=0.0,
+            current_scene="UNKNOWN",
+            scene_confidence=0.12,
+            battles_total=0,
+            battles_win=0,
+            battles_loss=0,
+            gold_delta=0,
+            exp_delta=0,
+            tasks_completed=0,
+            duration_seconds=3.0,
+            target_fps=5.0,
+            stop_reason="",
+            last_error="连续 3 帧识别为未知界面，已安全暂停",
+            metrics=None,
+        )
+        dash._on_state_changed(paused_snap)
+        _pump(qapp)
+        assert "未知界面" in dash.action_hint_label.text()
+
+        faulted_snap = RunnerStatusSnapshot(
+            session_uuid="s2",
+            state="FAULTED",
+            mode="comprehensive",
+            source_mode="mock",
+            is_running=False,
+            is_paused=False,
+            is_waiting_schedule=False,
+            scheduled_remaining_s=0.0,
+            current_scene="UNKNOWN",
+            scene_confidence=0.0,
+            battles_total=0,
+            battles_win=0,
+            battles_loss=0,
+            gold_delta=0,
+            exp_delta=0,
+            tasks_completed=0,
+            duration_seconds=1.0,
+            target_fps=5.0,
+            stop_reason="CAPTURE_FAILED: 未找到目标游戏窗口",
+            last_error="画面捕获失败：未找到目标游戏窗口",
+            metrics=None,
+        )
+        dash._on_state_changed(faulted_snap)
+        _pump(qapp)
+        assert dash.hero_alert_badge.text() == "运行故障"
+        assert "未找到目标游戏窗口" in dash.action_hint_label.text()
+
+        dash.close()
+    finally:
+        ctrl.shutdown()
+        reset_license_gate()

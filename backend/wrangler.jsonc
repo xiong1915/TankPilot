@@ -33,7 +33,7 @@
       },
       "vars": {
         "ENVIRONMENT": "prod",
-        "REQUIRE_ADMIN_TOTP": "1",
+        "REQUIRE_ADMIN_TOTP": "0",
         "ADMIN_CORS_ORIGIN": "https://admin.tike1099.cc.cd"
       },
       "routes": [

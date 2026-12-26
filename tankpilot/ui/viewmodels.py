@@ -16,7 +16,14 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from tankpilot import __version__, VERSION_CODE
 from tankpilot.capture.manager import CaptureManager
-from tankpilot.capture.window_finder import WindowInfo, find_game_window, inspect_window, list_windows
+from tankpilot.capture.window_finder import (
+    REAL_TITLE_PATTERNS,
+    WindowInfo,
+    find_game_window,
+    inspect_window,
+    list_windows,
+    title_patterns_for_source_mode,
+)
 from tankpilot.core.config import (
     AppConfig,
     PresetConfig,
@@ -180,6 +187,8 @@ class TankPilotController(QObject):
         self._active_tasks: set[_BackgroundTask] = set()
         self._spawned_procs: list[subprocess.Popen[bytes]] = []
         self._cached_windows: list[WindowInfo] = []
+        self._last_error_message: str = ""
+        self._window_not_found_after_probe: bool = False
         self._selected_hwnd: int = 0
         self._inspect_window = inspect_window
         self._refreshing_windows: bool = False
@@ -641,6 +650,8 @@ class TankPilotController(QObject):
         target = max(0, int(hwnd))
         changed = target != self._selected_hwnd
         self._selected_hwnd = target
+        self._window_not_found_after_probe = False
+        self._last_error_message = ""
         if changed:
             self.windows_refreshed.emit(list(self._cached_windows))
             self.state_changed.emit(self.get_runner_snapshot())
@@ -669,16 +680,46 @@ class TankPilotController(QObject):
         self._run_async(list_windows, _done, visible_only=True, include_untitled=False)
 
     def auto_find_game_window(self) -> WindowInfo | None:
-        hints = [self.app_config.window_title_hint] if self.app_config.window_title_hint.strip() else None
+        source_mode = self.app_config.source_mode
+        hints = (
+            [self.app_config.window_title_hint]
+            if self.app_config.window_title_hint.strip()
+            else title_patterns_for_source_mode(source_mode)
+        )
         win = find_game_window(title_patterns=hints)
         if win is not None:
             self._selected_hwnd = win.hwnd
+            self._window_not_found_after_probe = False
+            self._last_error_message = ""
             updated = [w for w in self._cached_windows if w.hwnd != win.hwnd]
             updated.insert(0, win)
             self._cached_windows = updated
             self.windows_refreshed.emit(list(self._cached_windows))
             self.state_changed.emit(self.get_runner_snapshot())
+        else:
+            self._window_not_found_after_probe = True
+            if source_mode == "mock":
+                real_win = find_game_window(title_patterns=REAL_TITLE_PATTERNS)
+                if real_win is not None:
+                    self._last_error_message = (
+                        f"当前为「模拟练习模式」，但检测到您开着真实《巅峰坦克》({real_win.title})。"
+                        "请先点上方「打开模拟窗口」练手；真实游戏模板尚未补采完成，暂不能在模拟模式下识别真实游戏。"
+                    )
+                else:
+                    self._last_error_message = (
+                        "未检测到模拟练习窗口：请先点上方「打开模拟窗口」，窗口打开后会自动连接。"
+                    )
+            else:
+                self._last_error_message = (
+                    "未检测到《巅峰坦克》游戏窗口：请先打开游戏（窗口化或无边框模式），再重试。"
+                )
         return win
+
+    def get_last_error_message(self) -> str:
+        return self._last_error_message
+
+    def clear_last_error(self) -> None:
+        self._last_error_message = ""
 
     def get_readiness_summary(self) -> dict[str, Any]:
         lic = self.get_license_status()
@@ -778,6 +819,7 @@ class TankPilotController(QObject):
             "license_label": license_label,
             "license_detail": license_detail,
             "window_ok": window_ok,
+            "window_not_found": bool(self._window_not_found_after_probe and not window_ok),
             "window_hwnd": window_hwnd,
             "window_title": window_title,
             "window_detail": window_detail,
@@ -791,6 +833,7 @@ class TankPilotController(QObject):
             "can_start": can_start,
             "all_ready": all_ready,
             "blocking_reason": blocking_reason,
+            "last_error": self._last_error_message,
         }
 
     def quick_apply_mode_and_stop(
@@ -878,22 +921,62 @@ class TankPilotController(QObject):
 
         tpl = self.get_template_status()
         if tpl.get("source_mode") == "real" and not tpl.get("is_ready"):
-            msg = f"真实素材模板未就绪 ({tpl.get('status', 'not_ready')})，请先采集模板或切换回模拟环境"
+            msg = "真实游戏画面模板未就绪，请先点击「打开素材采集」补采截图，或在设置里切回「模拟练习」试用。"
+            self._last_error_message = msg
             self.toast_requested.emit(msg, "warning")
             return False, msg
 
+        has_synthetic_provider = (
+            self._runner is not None
+            and getattr(self._runner, "_frame_provider", None) is not None
+        )
+        source_mode = str(tpl.get("source_mode", self.app_config.source_mode))
+
+        if not has_synthetic_provider and target_hwnd == 0:
+            found = self.auto_find_game_window()
+            if found is None:
+                msg = self._last_error_message or (
+                    "未检测到模拟练习窗口：请先点「打开模拟窗口」试用。"
+                    if source_mode == "mock"
+                    else "未检测到《巅峰坦克》游戏窗口：请先打开游戏（窗口化或无边框模式），再点「一键启动」。"
+                )
+                self._last_error_message = msg
+                self.toast_requested.emit(msg, "error")
+                self.state_changed.emit(self.get_runner_snapshot())
+                return False, msg
+            target_hwnd = int(found.hwnd)
+        elif not has_synthetic_provider and target_hwnd > 0 and source_mode == "mock":
+            info = self._inspect_window(target_hwnd)
+            if info is not None and getattr(info, "exists", False):
+                title_l = str(getattr(info, "title", "")).lower()
+                proc_l = str(getattr(info, "process_name", "")).lower()
+                if "mock game" not in title_l and (
+                    "dftk" in proc_l or "巅峰坦克" in title_l or "peak tank" in title_l
+                ):
+                    msg = (
+                        "当前处于「模拟练习模式」，无法识别真实《巅峰坦克》画面（否则会因画面不匹配暂停）。"
+                        "请点上方「打开模拟窗口」练手，或在补齐真实画面素材后再切到真实游戏模式。"
+                    )
+                    self._last_error_message = msg
+                    self.toast_requested.emit(msg, "error")
+                    self.state_changed.emit(self.get_runner_snapshot())
+                    return False, msg
+
         try:
+            self._last_error_message = ""
             sid = self.runner.start(
                 task_config=self.task_config,
                 preset_name=self.app_config.active_preset,
                 hwnd=target_hwnd,
             )
             self.state_changed.emit(self.runner.get_status_snapshot())
-            self.toast_requested.emit(f"任务已启动 (会话 {sid[:8]})", "success")
+            self.toast_requested.emit("挂机任务已启动！随时可按 Ctrl+Shift+X 紧急停止", "success")
             return True, sid
         except Exception as exc:
-            msg = f"启动任务失败: {exc}"
+            msg = f"启动任务失败：{exc}"
+            self._last_error_message = msg
             self.toast_requested.emit(msg, "error")
+            self.state_changed.emit(self.get_runner_snapshot())
             return False, msg
 
     def pause_task(self) -> tuple[bool, str]:
@@ -942,30 +1025,51 @@ class TankPilotController(QObject):
     def launch_mock_game(self) -> tuple[bool, str]:
         try:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-            proc = subprocess.Popen(
-                [sys.executable, "-m", "tankpilot.mock_game"],
-                creationflags=flags,
-            )
+            if getattr(sys, "frozen", False):
+                cmd = [sys.executable, "--mock-game"]
+            else:
+                cmd = [sys.executable, "-m", "tankpilot.mock_game"]
+            proc = subprocess.Popen(cmd, creationflags=flags)
             self._spawned_procs.append(proc)
-            self.toast_requested.emit("已启动 Mock 模拟游戏窗口", "success")
+            self._last_error_message = ""
+            self.toast_requested.emit("正在打开模拟练习窗口，稍后将自动连接...", "success")
+            QTimer.singleShot(1200, self._auto_bind_after_mock_launch)
             return True, f"PID={proc.pid}"
         except Exception as exc:
-            msg = f"启动 Mock 游戏窗口失败: {exc}"
+            msg = f"打开模拟练习窗口失败：{exc}"
+            self._last_error_message = msg
             self.toast_requested.emit(msg, "error")
             return False, msg
+
+    def _auto_bind_after_mock_launch(self) -> None:
+        win = self.auto_find_game_window()
+        if win is not None:
+            self.toast_requested.emit(f"已自动连接模拟窗口：{win.title}", "success")
 
     def launch_capture_tool(self) -> tuple[bool, str]:
         try:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-            proc = subprocess.Popen(
-                [sys.executable, "-m", "tankpilot.capture_tool.main"],
-                creationflags=flags,
-            )
+            if getattr(sys, "frozen", False):
+                exe_dir = Path(sys.executable).resolve().parent
+                candidates = [
+                    exe_dir / "TankPilotCapture.exe",
+                    exe_dir.parent / "TankPilotCapture" / "TankPilotCapture.exe",
+                ]
+                cap_exe = next((p for p in candidates if p.is_file()), None)
+                if cap_exe is None:
+                    msg = "未找到独立的 TankPilotCapture.exe，请点击左侧「更多与系统 → 素材采集」直接打开内置采集器。"
+                    self.toast_requested.emit(msg, "warning")
+                    return False, msg
+                cmd = [str(cap_exe)]
+            else:
+                cmd = [sys.executable, "-m", "tankpilot.capture_tool.main"]
+            proc = subprocess.Popen(cmd, creationflags=flags)
             self._spawned_procs.append(proc)
-            self.toast_requested.emit("已启动 TankPilot Capture 素材采集工具", "success")
+            self.toast_requested.emit("已打开 TankPilot Capture 素材采集工具", "success")
             return True, f"PID={proc.pid}"
         except Exception as exc:
-            msg = f"启动 TankPilot Capture 失败: {exc}"
+            msg = f"打开素材采集工具失败：{exc}"
+            self._last_error_message = msg
             self.toast_requested.emit(msg, "error")
             return False, msg
 

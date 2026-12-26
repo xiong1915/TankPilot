@@ -314,3 +314,29 @@ def test_license_gate_fail_closed_and_test_bypass(monkeypatch: pytest.MonkeyPatc
 
     reset_license_gate()
     assert get_license_gate().is_valid() is False
+
+
+def test_clock_state_concurrent_threads_no_permission_error(tmp_path: Path) -> None:
+    """Regression: concurrent clock state reads/writes must never fail with WinError 5."""
+    import concurrent.futures
+
+    clock_path = tmp_path / "clock_state.dpapi"
+    base = datetime(2026, 12, 25, 14, 0, 0, tzinfo=timezone.utc)
+    save_clock_state(base, path=clock_path)
+
+    def _worker(tid: int) -> None:
+        for step in range(30):
+            ts = base + timedelta(seconds=(step // 5) + (tid % 2))
+            res = check_and_advance_clock_state(ts, path=clock_path)
+            assert res.ok is True
+            assert res.rollback_detected is False
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(_worker, i) for i in range(8)]
+        for f in futs:
+            f.result()
+
+    # Rollback protection still intact after concurrent traffic
+    rollback = check_and_advance_clock_state(base - timedelta(seconds=120), path=clock_path)
+    assert rollback.ok is False
+    assert rollback.rollback_detected is True

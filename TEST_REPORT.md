@@ -59,3 +59,25 @@
   - `pytest tests\integration -v` → **14/14** passed（`39.74s`）。
 - 外部条件阻塞（诚实保留）：① `dftk_game.exe` 真机多场景采集与在线复核；② `ISCC.exe` 正式 EXE 安装包构建。
 - 未执行测试（诚实保留）：30 分钟与 8 小时离线长时压测脚本（`scripts/stress_30m.ps1` / `scripts/stress_8h.ps1`）。
+
+## 2026-12-25 客户端大白话改版、未检出窗口报错横幅与打包版 `--mock-game` 修复验证
+- 真实环境测试通过（Cloudflare 线上 2FA 开关验证 + 离屏截图复核 + 便携包重建/卫生审计/生产清单验签/双模式离屏启动）：
+  - Cloudflare 生产后端/前端更新 `REQUIRE_ADMIN_TOTP="0"` 并部署，线上实测免 2FA 登录 `POST /api/v1/admin/auth/login` → HTTP `200`、`GET /api/v1/admin/overview` → HTTP `200`、旧账号 → HTTP `401` 并注销测试会话。
+  - `QT_QPA_PLATFORM=offscreen` 离屏截图核验 `ui_audit_v3/01_dashboard_clean.png` 与 `02_dashboard_no_window_error.png`：清晰大白话界面 + 未检测到游戏窗口时醒目红色横幅与卡片报错状态。
+  - `packaging\build_portable.ps1 -Channel beta` → exit `0`（`Dist audit PASSED`，主包 `TankPilot-v0.1.0-alpha.1-portable-win64.zip` SHA-256 `f3f32adafe6991e05bda7b3a789604231050760d4d554fc9c5c3de493fad2e6b`，采集器 `TankPilotCapture-v0.1.0-alpha.1-portable-win64.zip` SHA-256 `b87ac4069ec92a37635d63307f415079fda3ca887aedf5d6cc85ca1ea972f5bc`）；离线生产私钥重签 `update_manifest_github_prod.json` 并通过 `assets/public_keys_prod.json` Ed25519 验签。
+  - 桌面快捷方式更新至 `0.1.0-alpha.1-prod-ui3\TankPilot\TankPilot.exe`，静默离屏双启动核验：`TankPilot.exe` → `ALIVE_OK (stderr_len=0)`，`TankPilot.exe --mock-game` → `ALIVE_OK (stderr_len=0)`。
+- 模拟环境测试通过（全量静默单测与集成测试）：
+  - `scripts\run_unit_tests.ps1` → exit `0`（`56.06s`）：Python **141/141** passed（`31.72s`）、Backend **12/12** passed（`13.17s`）、Admin-Web **12/12** passed（`1.29s`）+ `vue-tsc && vite build`（`736ms`）。
+  - `pytest tests\integration -v` → **14/14** passed（`36.67s`）。
+- 外部条件阻塞（诚实保留）：① `dftk_game.exe` 真实客户端剩余场景采集（胜利结算/取消匹配/日常任务/异常弹窗）与实机全链路验证；② `ISCC.exe` 正式 EXE 安装包构建。
+- 未执行测试（诚实保留）：30 分钟与 8 小时离线长时压测脚本（`scripts/stress_30m.ps1` / `scripts/stress_8h.ps1`）。
+
+## 2026-12-25 `clock_state.dpapi` 并发写锁故障修复、模拟/真实窗口严格隔离与单实例保护验证 (`ui4`)
+- 真实环境测试通过（便携包重建/卫生审计/生产清单验签/双模式离屏启动）：
+  - `packaging\build_portable.ps1 -Channel beta` → exit `0`（`Dist audit PASSED`，主包 `TankPilot-v0.1.0-alpha.1-portable-win64.zip` SHA-256 `453467ea960ad7c48a04bc972c2a7573d7c6a409ead0e5e4e619c95732039e12`，采集器 `TankPilotCapture-v0.1.0-alpha.1-portable-win64.zip` SHA-256 `f529cbc0b0a2601b144417c32c69ec11abb7b9731e273c29bfe1a09a29565935`）；同步更新 `SHA256SUMS.txt` 并完成 `update_manifest_github_prod.json` Ed25519 生产公钥验签。
+  - 桌面快捷方式更新至 `0.1.0-alpha.1-prod-ui4\TankPilot\TankPilot.exe`，静默离屏双启动核验：`TankPilot.exe` 与 `TankPilot.exe --mock-game` 均稳定存活且零 stderr。
+- 模拟环境测试通过（全量静默单测与集成测试，含新增并发 DPAPI 与模拟模式拒连真机回归测试）：
+  - `scripts\run_unit_tests.ps1` → exit `0`（`46.75s`）：Python **143/143** passed（`28.98s`）、Backend **12/12** passed（`8.10s`）、Admin-Web **12/12** passed（`1.13s`）+ `vue-tsc && vite build`（`637ms`）。
+  - 集成测试 `test_client_backend_e2e.py` (2/2)、`test_mock_engine_e2e.py` (9/9) 与同步校验清单后的 `test_packaging_and_update.py` (3/3) 全部通过（合计 **14/14**）。
+- 外部条件阻塞（诚实保留）：① `dftk_game.exe` 真实客户端剩余场景采集（胜利结算/取消匹配/日常任务/异常弹窗）与实机全链路验证；② `ISCC.exe` 正式 EXE 安装包构建。
+- 未执行测试（诚实保留）：30 分钟与 8 小时离线长时压测脚本（`scripts/stress_30m.ps1` / `scripts/stress_8h.ps1`）。

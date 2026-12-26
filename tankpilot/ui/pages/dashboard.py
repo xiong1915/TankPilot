@@ -158,7 +158,7 @@ class DashboardPage(QWidget):
 
         lic_hdr = QHBoxLayout()
         lic_hdr.setSpacing(6)
-        lic_step_num = QLabel("① 授权状态")
+        lic_step_num = QLabel("① 激活软件")
         lic_step_num.setObjectName("ReadinessStepBadge")
         lic_hdr.addWidget(lic_step_num)
         self.lic_step_badge = StatusBadge("检查中", "neutral")
@@ -171,7 +171,7 @@ class DashboardPage(QWidget):
         lic_hdr.addWidget(self.lic_manage_btn)
         lic_lay.addLayout(lic_hdr)
 
-        self.lic_step_detail = QLabel("正在检查本地授权状态...")
+        self.lic_step_detail = QLabel("正在检查授权状态...")
         self.lic_step_detail.setObjectName("MutedLabel")
         self.lic_step_detail.setWordWrap(True)
         lic_lay.addWidget(self.lic_step_detail, 1)
@@ -187,7 +187,7 @@ class DashboardPage(QWidget):
 
         win_hdr = QHBoxLayout()
         win_hdr.setSpacing(6)
-        win_step_num = QLabel("② 游戏窗口")
+        win_step_num = QLabel("② 连接游戏窗口")
         win_step_num.setObjectName("ReadinessStepBadge")
         win_hdr.addWidget(win_step_num)
         self.win_step_badge = StatusBadge("自动查找", "neutral")
@@ -195,22 +195,22 @@ class DashboardPage(QWidget):
         win_hdr.addStretch(1)
         win_lay.addLayout(win_hdr)
 
-        self.win_step_detail = QLabel("自动查找（未指定）")
+        self.win_step_detail = QLabel("尚未连接：请先打开游戏，或点下方按钮检测")
         self.win_step_detail.setObjectName("MutedLabel")
         self.win_step_detail.setWordWrap(True)
         win_lay.addWidget(self.win_step_detail, 1)
 
         win_btn_row = QHBoxLayout()
         win_btn_row.setSpacing(6)
-        self.auto_find_window_btn = QPushButton("自动定位窗口")
+        self.auto_find_window_btn = QPushButton("检测游戏窗口")
         self.auto_find_window_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.auto_find_window_btn.setToolTip("自动识别并绑定游戏或 Mock 窗口")
+        self.auto_find_window_btn.setToolTip("自动查找并连接正在运行的游戏或模拟窗口")
         self.auto_find_window_btn.clicked.connect(self._on_auto_find_window_clicked)
         win_btn_row.addWidget(self.auto_find_window_btn)
 
-        self.launch_mock_btn = QPushButton("启动模拟窗口")
+        self.launch_mock_btn = QPushButton("打开模拟窗口")
         self.launch_mock_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.launch_mock_btn.setToolTip("启动独立 Mock 游戏窗口用于本地闭环测试")
+        self.launch_mock_btn.setToolTip("打开内置模拟练习窗口，不操作真实游戏也能熟悉挂机流程")
         self.launch_mock_btn.clicked.connect(self.controller.launch_mock_game)
         win_btn_row.addWidget(self.launch_mock_btn)
         win_btn_row.addStretch(1)
@@ -227,7 +227,7 @@ class DashboardPage(QWidget):
 
         plan_hdr = QHBoxLayout()
         plan_hdr.setSpacing(6)
-        plan_step_num = QLabel("③ 当前方案")
+        plan_step_num = QLabel("③ 挂机设置")
         plan_step_num.setObjectName("ReadinessStepBadge")
         plan_hdr.addWidget(plan_step_num)
         self.plan_step_badge = StatusBadge("已就绪", "success")
@@ -372,15 +372,14 @@ class DashboardPage(QWidget):
 
         hero_hdr = QHBoxLayout()
         hero_hdr.setSpacing(8)
-        hero_title = QLabel("任务控制台")
+        hero_title = QLabel("开始挂机")
         hero_title.setObjectName("SectionTitle")
         hero_hdr.addWidget(hero_title)
 
         self.source_badge = SourceModeBadge(self.controller.get_source_mode())
-        hero_hdr.addWidget(self.source_badge)
-
+        self.source_badge.setVisible(False)
         self.template_badge = StatusBadge("模板检查中", "neutral")
-        hero_hdr.addWidget(self.template_badge)
+        self.template_badge.setVisible(False)
 
         self.status_badge = StatusBadge("空闲", "neutral")
         hero_hdr.addWidget(self.status_badge)
@@ -392,12 +391,27 @@ class DashboardPage(QWidget):
         self.run_details_btn.clicked.connect(lambda: self.navigate_requested.emit("run_control"))
         hero_hdr.addWidget(self.run_details_btn)
 
-        self.refresh_btn = QPushButton("刷新数据")
+        self.refresh_btn = QPushButton("刷新")
         self.refresh_btn.setObjectName("GhostButton")
         self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.refresh_btn.clicked.connect(self.refresh)
         hero_hdr.addWidget(self.refresh_btn)
         hero_lay.addLayout(hero_hdr)
+
+        # Persistent, unmistakable status/error alert banner
+        self.hero_alert_banner = QFrame()
+        self.hero_alert_banner.setObjectName("HeroAlertBanner")
+        self.hero_alert_banner.setProperty("tone", "info")
+        alert_lay = QHBoxLayout(self.hero_alert_banner)
+        alert_lay.setContentsMargins(12, 8, 12, 8)
+        alert_lay.setSpacing(8)
+        self.hero_alert_badge = StatusBadge("提示", "info")
+        alert_lay.addWidget(self.hero_alert_badge)
+        self.action_hint_label = QLabel("")
+        self.action_hint_label.setObjectName("HeroAlertLabel")
+        self.action_hint_label.setWordWrap(True)
+        alert_lay.addWidget(self.action_hint_label, 1)
+        hero_lay.addWidget(self.hero_alert_banner)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
@@ -421,11 +435,7 @@ class DashboardPage(QWidget):
         self.emergency_stop_btn.clicked.connect(self._on_emergency_stop_clicked)
         self.emergency_btn = self.emergency_stop_btn
         btn_row.addWidget(self.emergency_stop_btn)
-
-        self.action_hint_label = QLabel("")
-        self.action_hint_label.setObjectName("MutedLabel")
-        self.action_hint_label.setWordWrap(True)
-        btn_row.addWidget(self.action_hint_label, 1)
+        btn_row.addStretch(1)
         hero_lay.addLayout(btn_row)
         root.addWidget(hero_card)
 
@@ -458,8 +468,8 @@ class DashboardPage(QWidget):
         # 4. Collapsible Technical Telemetry (collapsed by default)
         # ------------------------------------------------------------------
         self.telemetry_section = CollapsibleSection(
-            "系统性能遥测（高级）",
-            "CPU、内存占用 (RSS)、GPU 与视觉捕获 / OCR 延迟",
+            "电脑性能监控（高级）",
+            "查看 CPU、内存占用与画面识别速度（日常挂机无需展开）",
             expanded=False,
         )
         tele_grid = QGridLayout()
@@ -482,7 +492,7 @@ class DashboardPage(QWidget):
         # ------------------------------------------------------------------
         # 5. Recent Sessions Table
         # ------------------------------------------------------------------
-        sessions_card = Card("近期运行记录", "来自本地 SQLite run_sessions（区分 MOCK / REAL 素材来源）")
+        sessions_card = Card("近期挂机记录", "每次挂机结束后的对局数、金币经验收益与耗时")
         if sessions_card.header_layout is not None:
             self.view_stats_btn = QPushButton("查看完整统计")
             self.view_stats_btn.setObjectName("GhostButton")
@@ -658,21 +668,33 @@ class DashboardPage(QWidget):
 
         # Card 2: Game window
         win_ok = bool(readiness.get("window_ok", False))
+        win_not_found = bool(readiness.get("window_not_found", False))
         uipi_ok = bool(readiness.get("uipi_ok", True))
         win_title = str(readiness.get("window_title", ""))
         win_detail = str(readiness.get("window_detail", "自动查找（未指定）"))
         source_mode = str(readiness.get("source_mode", "mock"))
         if win_ok and uipi_ok:
             self.win_step_badge.set_status("已绑定", "success")
-            self.win_step_detail.setText(f"{win_title}\n{win_detail}")
+            self.win_step_detail.setText(f"已连接：{win_title}\n{win_detail}")
             self.win_step_card.setProperty("ready", "true")
         elif win_ok and not uipi_ok:
             self.win_step_badge.set_status("权限受限", "danger")
             self.win_step_detail.setText(f"{win_title}\n{win_detail}")
             self.win_step_card.setProperty("ready", "false")
+        elif win_not_found:
+            self.win_step_badge.set_status("未检测到", "danger")
+            if source_mode == "mock":
+                self.win_step_detail.setText("未检测到游戏窗口！请先打开游戏，或点击下方「打开模拟窗口」试用。")
+            else:
+                self.win_step_detail.setText("未检测到《巅峰坦克》窗口！请先打开游戏（窗口化/无边框），再点「检测游戏窗口」。")
+            self.win_step_card.setProperty("ready", "false")
         else:
             self.win_step_badge.set_status("自动查找", "warning")
-            self.win_step_detail.setText("自动查找（未指定）" if "未手动指定" in win_detail else win_detail)
+            self.win_step_detail.setText(
+                "尚未连接游戏窗口：请先打开游戏后点「检测游戏窗口」"
+                if "未手动指定" in win_detail
+                else win_detail
+            )
             self.win_step_card.setProperty("ready", "false")
         _repolish(self.win_step_card)
 
@@ -753,11 +775,11 @@ class DashboardPage(QWidget):
         lic_txt = (
             "离线宽限中"
             if (lic.get("valid") and lic.get("offline_mode"))
-            else ("已授权" if lic.get("valid") else f"未授权 ({lic.get('code', 'UNLICENSED')})")
+            else ("已激活" if lic.get("valid") else "未激活")
         )
         self.state_card.set_value(
             label,
-            f"授权: {lic_txt} · 模式: {_MODE_LABELS.get(snapshot.mode, snapshot.mode)}",
+            f"{lic_txt} · {_MODE_LABELS.get(snapshot.mode, snapshot.mode)}",
             badge_text=label,
             badge_variant=variant,
         )
@@ -815,17 +837,66 @@ class DashboardPage(QWidget):
                 else (blocking_reason or "当前尚未满足启动条件")
             )
 
-        hints: list[str] = []
-        if not can_start and blocking_reason:
-            hints.append(f"启动已锁定：{blocking_reason}。")
-        elif not win_ok:
-            hints.append("未手动绑定，启动时将自动查找目标窗口。")
+        last_error = str(snap.last_error or readiness.get("last_error", "")).strip()
+        win_not_found = bool(readiness.get("window_not_found", False))
 
-        if source_mode == "mock":
-            hints.append("当前为 [MOCK 模拟环境]，可用于本地闭环联调。")
-        elif not template_ok:
-            hints.append("请先点击「打开素材采集」采集真实游戏画面（参考 assets/CAPTURE_CHECKLIST.md）。")
-        self.action_hint_label.setText(" ".join(hints))
+        if snap.is_running:
+            if snap.is_paused:
+                if last_error:
+                    tone, badge_txt, msg = (
+                        "warning",
+                        "已安全暂停",
+                        f"{last_error}（排除后点「继续任务」或「安全停止」）",
+                    )
+                else:
+                    tone, badge_txt, msg = (
+                        "warning",
+                        "已暂停",
+                        "任务已暂停，点「继续任务」恢复挂机，或点「安全停止」结束。",
+                    )
+            else:
+                tone, badge_txt, msg = "success", "挂机中", "正在自动运行中；随时可按红色「紧急停止」或 Ctrl+Shift+X 立即中断。"
+        elif snap.state == "FAULTED":
+            fault_detail = last_error or str(snap.stop_reason or "").strip() or "任务运行异常中止，请查看实时日志。"
+            tone, badge_txt, msg = "danger", "运行故障", fault_detail
+        elif last_error:
+            tone, badge_txt, msg = "danger", "运行提示", last_error
+        elif not can_start and blocking_reason:
+            tone, badge_txt, msg = "danger", "无法启动", blocking_reason
+        elif win_not_found:
+            if source_mode == "mock":
+                tone, badge_txt, msg = (
+                    "danger",
+                    "未找到窗口",
+                    "未检测到游戏窗口：请先点上方「打开模拟窗口」试用，或先打开《巅峰坦克》后再点「检测游戏窗口」。",
+                )
+            else:
+                tone, badge_txt, msg = (
+                    "danger",
+                    "未找到窗口",
+                    "未检测到《巅峰坦克》游戏窗口：请先打开游戏（窗口化或无边框模式），再点「检测游戏窗口」。",
+                )
+        elif not win_ok:
+            if source_mode == "mock":
+                tone, badge_txt, msg = (
+                    "warning",
+                    "待连接窗口",
+                    "当前为模拟练习模式：点上方「打开模拟窗口」即可自动连接，然后点击「一键启动」体验。",
+                )
+            else:
+                tone, badge_txt, msg = (
+                    "warning",
+                    "待连接窗口",
+                    "请先打开《巅峰坦克》（窗口化或无边框），再点「检测游戏窗口」或直接「一键启动」。",
+                )
+        else:
+            mode_note = "（模拟练习模式）" if source_mode == "mock" else "（真实游戏模式）"
+            tone, badge_txt, msg = "success", "已就绪", f"一切准备就绪{mode_note}！点击「一键启动」即可开始挂机。"
+
+        self.hero_alert_banner.setProperty("tone", tone)
+        _repolish(self.hero_alert_banner)
+        self.hero_alert_badge.set_status(badge_txt, tone)  # type: ignore[arg-type]
+        self.action_hint_label.setText(msg)
 
     def _on_metrics_updated(self, sample: object) -> None:
         if not isinstance(sample, MetricsSample):
@@ -854,13 +925,16 @@ class DashboardPage(QWidget):
     def _on_auto_find_window_clicked(self) -> None:
         win = self.controller.auto_find_game_window()
         if win is None:
-            self.controller.toast_requested.emit(
-                "未检测到匹配的游戏或 Mock 窗口，启动时将自动重试查找",
-                "warning",
+            mode = self.controller.get_source_mode()
+            msg = self.controller.get_last_error_message() or (
+                "未检测到模拟练习窗口：请先点击「打开模拟窗口」进行练习。"
+                if mode == "mock"
+                else "未检测到《巅峰坦克》窗口：请先打开游戏（窗口化或无边框模式）后重试。"
             )
+            self.controller.toast_requested.emit(msg, "error")
         else:
             self.controller.toast_requested.emit(
-                f"已绑定目标窗口: {win.title} ({win.client_width}x{win.client_height})",
+                f"已成功连接窗口：{win.title} ({win.client_width}×{win.client_height})",
                 "success",
             )
         self._refresh_readiness(self.controller.get_runner_snapshot())

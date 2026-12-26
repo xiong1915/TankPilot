@@ -90,6 +90,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Verify core/DB startup after auto-update swap and write health marker",
     )
     parser.add_argument(
+        "--mock-game",
+        action="store_true",
+        help="Launch standalone Mock Game Window for local testing",
+    )
+    parser.add_argument(
         "--theme",
         choices=("dark", "light"),
         default=None,
@@ -98,19 +103,78 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _acquire_single_instance_mutex() -> int | None:
+    """Acquire a per-user Windows named mutex to prevent dual TankPilot instances."""
+    if sys.platform != "win32":
+        return None
+    if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+        return None
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, "Local\\TankPilotMainInstanceMutex")
+        if not handle:
+            return None
+        ERROR_ALREADY_EXISTS = 183
+        if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle.restype = ctypes.c_bool
+            kernel32.CloseHandle(handle)
+            return 0
+        return int(handle)
+    except Exception:
+        return None
+
+
+def _release_single_instance_mutex(handle: int | None) -> None:
+    if not handle or sys.platform != "win32":
+        return
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_bool
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+    except Exception:
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
     if args.post_update_check:
         return run_post_update_check()
 
+    if args.mock_game:
+        _enable_dpi_awareness_before_qt()
+        from tankpilot.mock_game.cli import main as mock_main
+
+        return int(mock_main([]))
+
     _enable_dpi_awareness_before_qt()
 
-    from PySide6.QtWidgets import QApplication, QDialog
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
     from tankpilot.ui.eula_dialog import EulaDialog
     from tankpilot.ui.main_window import MainWindow
     from tankpilot.ui.theme import apply_theme, load_app_icon
     from tankpilot.ui.viewmodels import TankPilotController
+
+    app = QApplication.instance()
+    owns_app = False
+    if app is None:
+        app = QApplication(sys.argv[:1])
+        owns_app = True
+
+    mutex_handle = _acquire_single_instance_mutex()
+    if mutex_handle == 0:
+        QMessageBox.information(
+            None,
+            "TankPilot 已在运行",
+            "检测到 TankPilot 巅峰坦克助手已经打开。\n\n请直接切换到已打开的窗口，或先关闭旧窗口再重新打开，避免双开导致冲突。",
+        )
+        return 0
 
     paths = get_paths(ensure_dirs=True)
     cfg = load_app_config(paths.config_file)
@@ -123,12 +187,6 @@ def main(argv: list[str] | None = None) -> int:
         max_bytes=cfg.log_max_bytes,
         backup_count=cfg.log_backup_count,
     )
-
-    app = QApplication.instance()
-    owns_app = False
-    if app is None:
-        app = QApplication(sys.argv[:1])
-        owns_app = True
 
     app.setApplicationName("TankPilot")
     app.setApplicationVersion(__version__)
@@ -163,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         controller.shutdown()
         shutdown_logging()
+        _release_single_instance_mutex(mutex_handle)
 
 
 if __name__ == "__main__":

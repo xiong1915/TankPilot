@@ -13,11 +13,27 @@ UIPI_ELEVATION_MESSAGE = (
     "目标窗口权限高于助手，请以普通权限运行游戏或匹配运行权限，禁止提权绕过"
 )
 
-DEFAULT_TITLE_PATTERNS: tuple[str, ...] = (
-    "TankPilot Mock Game",
+MOCK_TITLE_PATTERNS: tuple[str, ...] = ("TankPilot Mock Game",)
+
+REAL_TITLE_PATTERNS: tuple[str, ...] = (
     "巅峰坦克",
     "Peak Tank",
 )
+
+DEFAULT_TITLE_PATTERNS: tuple[str, ...] = (
+    *MOCK_TITLE_PATTERNS,
+    *REAL_TITLE_PATTERNS,
+)
+
+
+def title_patterns_for_source_mode(source_mode: str | None) -> tuple[str, ...]:
+    """Return strict window title patterns for mock vs real source modes."""
+    mode = str(source_mode or "").strip().lower()
+    if mode == "mock":
+        return MOCK_TITLE_PATTERNS
+    if mode == "real":
+        return REAL_TITLE_PATTERNS
+    return DEFAULT_TITLE_PATTERNS
 
 DWMWA_EXTENDED_FRAME_BOUNDS = 9
 DWMWA_CLOAKED = 14

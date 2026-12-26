@@ -206,11 +206,10 @@ async function skipSetupForNow(): Promise<void> {
             />
           </div>
 
-          <div class="form-field">
+          <div v-if="needsTotpInput" class="form-field">
             <label class="form-label" for="login-totp">
               6 位 TOTP 动态口令
-              <span v-if="needsTotpInput" style="color: var(--warning-fg)">（必填）</span>
-              <span v-else style="color: var(--text-muted)">（首次绑定前可留空）</span>
+              <span style="color: var(--warning-fg)">（必填）</span>
             </label>
             <input
               id="login-totp"

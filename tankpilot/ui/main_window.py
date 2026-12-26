@@ -46,14 +46,14 @@ class PageSpec:
 
 
 PAGE_SPECS: tuple[PageSpec, ...] = (
-    PageSpec("dashboard", "总览仪表盘", "DashboardPage", "运行状态、授权摘要、收益概览与快捷启动"),
-    PageSpec("tasks_config", "任务与模式配置", "TasksConfigPage", "5 种任务模式、停止条件、定时启动与模板热加载"),
-    PageSpec("run_control", "运行控制", "RunControlPage", "目标窗口绑定、启停控制、实时场景与状态机遥测"),
-    PageSpec("stats", "数据统计", "StatsPage", "日/周/月统计、模式收益拆解与 CSV 导出"),
-    PageSpec("logs", "实时日志", "LogsPage", "脱敏实时运行日志与级别过滤"),
-    PageSpec("license", "授权管理", "LicensePage", "激活码绑定、设备指纹摘要与在线/离线宽限状态"),
-    PageSpec("settings", "软件设置", "SettingsPage", "主题、捕获后端、帧率、低资源模式与诊断配额"),
-    PageSpec("about_update", "关于与更新", "AboutUpdatePage", "用户协议回看、Ed25519 安全更新与诊断包导出"),
+    PageSpec("dashboard", "总览仪表盘", "DashboardPage", "按 1 → 2 → 3 步完成准备，点击「一键启动」即可开始"),
+    PageSpec("tasks_config", "任务配置", "TasksConfigPage", "选择挂机模式、自动停机条件与常用方案预设"),
+    PageSpec("run_control", "运行详情", "RunControlPage", "手动挑选游戏窗口、查看实时识别进度与排障参数"),
+    PageSpec("stats", "数据统计", "StatsPage", "查看历史对局、金币经验收益走势并导出表格"),
+    PageSpec("logs", "实时日志", "LogsPage", "查看运行记录与异常详情，方便排查问题"),
+    PageSpec("license", "授权管理", "LicensePage", "输入激活码绑定本机，查看授权有效期与离线状态"),
+    PageSpec("settings", "软件设置", "SettingsPage", "切换深浅外观、模拟练习/真实游戏模式与性能设置"),
+    PageSpec("about_update", "关于与更新", "AboutUpdatePage", "查看用户协议、检查软件更新与导出诊断包"),
 )
 
 _STATE_LABELS: dict[str, tuple[str, str]] = {
